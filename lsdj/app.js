@@ -303,7 +303,7 @@ function noteRescue(d, l) {
   if (was ? r.total === was.total : !r.total) return;
   const hex = `0x${r.pc.toString(16).toUpperCase().padStart(8, '0')}`;
   const last = was && r.fail > was.fail && r.total - was.total === r.fail - was.fail
-    ? `CPU0 stalled at ${hex} and holding CPU1 for 25 ms did not free it (the hang recorder restarts it after 6 s, as before)`
+    ? `CPU0 stalled at ${hex} and holding CPU1 for 25 ms did not free it (from 0.9.98-dev.30, nor did stopping CPU1): the hang recorder restarts it after 6 s`
     : `CPU0 stalled at ${hex} for ${r.ms} ms and was freed without a restart (LSDj kept on CPU1)`;
   logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) stall rescue: ${last}. Since power-on: ${r.hold} freed by holding CPU1, `
     + `${r.touch} by reading the stuck code, ${r.self} freed on their own, ${r.fail} not freed.`);
@@ -311,7 +311,7 @@ function noteRescue(d, l) {
 /* 0.9.98-dev.29: CPU1 kept running (link.js cpu1From): each time CPU1 stopped and was started again, the FM-1 restarted
    itself for it, or LSDj had to stop, once in the Log (a fresh page: what it finds, once) */
 const cpu1Said = new Map();
-const CPU1_CAUSE = {stalled: 'no frame for 0.5 s', fault: 'a CPU1 fault', 'no-start': "it didn't start", 'no-park': "it wouldn't pause for a save", 'kept-out': 'kept out by the crash guard'};
+const CPU1_CAUSE = {stalled: 'no frame for 0.5 s', fault: 'a CPU1 fault', 'no-start': "it didn't start", 'no-park': "it wouldn't pause for a save", 'kept-out': 'kept out by the crash guard', 'freed-cpu0': 'stopped by the stall rescue to free CPU0'};
 function noteCpu1(d, l) {
   const c = l?.cpu1; if (!d || !c) return;
   const k = portKey(d), was = cpu1Said.get(k);

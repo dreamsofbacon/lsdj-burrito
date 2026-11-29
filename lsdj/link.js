@@ -538,7 +538,7 @@ export function liveDj(e) {
    -> {relaunched, reboots (since power-on), why (the last one: 'stalled' no frame for 0.5 s, 'fault', 'no-start',
    'no-park' for a save, 'kept-out' by the crash guard; null none), silent (LSDj stopped now), before (the last one was
    before the latest restart), pc (CPU1's last branch then), agoS (seconds since; null: before the restart, or none)} */
-const CPU1_WHY = {1: 'stalled', 2: 'fault', 3: 'no-start', 4: 'no-park', 5: 'kept-out'};
+const CPU1_WHY = {1: 'stalled', 2: 'fault', 3: 'no-start', 4: 'no-park', 5: 'kept-out', 6: 'freed-cpu0'};
 export function cpu1From(w, pc, ago) {
   return {relaunched: w & 255, reboots: w >>> 8 & 255, why: CPU1_WHY[w >>> 16 & 7] ?? null, silent: !!(w >>> 19 & 1),
           before: !!(w >>> 20 & 1), pc: pc >>> 0, agoS: ago === 0xFFFF ? null : ago};
