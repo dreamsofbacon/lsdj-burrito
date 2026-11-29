@@ -44,9 +44,19 @@ export function imageUrl(id, bytes) {
   return urls.get(id);
 }
 
-/* the label editor: colour swatches, Custom… (any colour), Picture… / No picture.
-   {color, hasImage, name}; onColor(color), onImage(file), onNoImage() */
-export function labelEditor({color, hasImage, name = 'Cart', onColor, onImage, onNoImage}) {
+/* the label editor: colour swatches, Custom… (any colour), Artwork… (chosen, sized and cropped: cart-crop.js),
+   Re-crop… (from the picture kept with it), No picture.
+   {color, hasImage, name, meta}; onColor(color), onArt({img, src}) (the crop's and the original's JPEG bytes),
+   onNoImage(), original(): the kept original's bytes or null (no Re-crop…), onError(message) */
+export function labelEditor({color, hasImage, name = 'Cart', meta = '', onColor, onArt, onNoImage, original = null, onError = m => alert(m)}) {
+  const crop = async source => {
+    try {
+      const {cropArtwork} = await import('./cart-crop.js');
+      const r = await cropArtwork(source, {name, color, meta});
+      if (r) await onArt(r);
+    } catch (e) { onError(e.message); }
+  };
+  const src = hasImage && original ? original() : null;
   const box = el('div', {className: 'cart-label-edit', role: 'group', ariaLabel: `${name}: label`});
   const sw = c => {
     const b = el('button', {type: 'button', className: 'cart-swatch' + (c === color ? ' on' : ''), title: c, ariaLabel: `Colour ${c}`, onclick: () => onColor(c)});
@@ -57,10 +67,11 @@ export function labelEditor({color, hasImage, name = 'Cart', onColor, onImage, o
     onchange: () => onColor(custom.value.toLowerCase())});
   custom.setAttribute('aria-label', `${name}: any colour`);
   if (isHex(color)) custom.classList.add('on');
-  const file = el('input', {type: 'file', accept: 'image/*', hidden: true, onchange: () => { const f = file.files?.[0]; file.value = ''; if (f) onImage(f); }});
+  const file = el('input', {type: 'file', accept: 'image/*', hidden: true, onchange: () => { const f = file.files?.[0]; file.value = ''; if (f) void crop(f); }});
   box.append(el('span', {className: 'cart-swatches'}, ...CART_COLORS.map(sw), custom),
     el('span', {className: 'cart-pic-acts'},
-      el('button', {type: 'button', textContent: hasImage ? 'Change picture…' : 'Picture…', onclick: () => file.click(), title: 'A picture for the label (kept in this browser)'}),
+      el('button', {type: 'button', textContent: hasImage ? 'New artwork…' : 'Artwork…', onclick: () => file.click(), title: 'A picture for the label: you size and crop it next (kept in this browser, never uploaded)'}),
+      src ? el('button', {type: 'button', textContent: 'Re-crop…', onclick: () => void crop(new Blob([src], {type: 'image/jpeg'})), title: 'Size and crop the same picture again'}) : null,
       hasImage ? el('button', {type: 'button', textContent: 'No picture', onclick: () => onNoImage()}) : null, file));
   return box;
 }

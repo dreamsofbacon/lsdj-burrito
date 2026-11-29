@@ -5,7 +5,8 @@
 // then a paired .sav follows. lsdj/crate.js holds the list; the files stay in this browser (kit-library.js).
 import {KEY, fileKind, loadItems, saveItems, addItem, removeItem, renameItem, pairItems, unusedSaves, describe,
   recolorItem, setImage, unusedImages, moveItem, viewItems, formatOfTitle, installedFm1} from './crate.js';
-import {labelEditor, paintLabel, shrinkImage, imageUrl, isHex} from './cart-label.js';
+import {labelEditor, paintLabel, imageUrl, isHex} from './cart-label.js';
+import {cartFace} from './cart-face.js';
 import {opens, needsText} from './lsdj-sets.js';
 import {libraryFiles, addToLibrary, removeFromLibrary} from './kit-library.js';
 import {listKits, crc32, planRom} from './lsdj-rom.js';
@@ -47,7 +48,7 @@ const bytesOf = id => files.get(id)?.bytes || null;
    #rrggbb; img: a picture's bytes (cart-label.js shrinkImage). A cartridge is never made without its LSDj (Colin):
    songs given alone ask which LSDj goes with them (choose-lsdj.js; prefer: a cartridge id to pick first). -> the
    item, or null (cancelled: nothing added). An LSDj alone is a cartridge with no songs yet. */
-export async function addToCrate({name, rom = null, sav = null, color = 'grey', img = null, prefer = null, from = 'made'}) {
+export async function addToCrate({name, rom = null, sav = null, color = 'grey', img = null, imgSrc = null, prefer = null, from = 'made'}) {
   if (!rom && !sav) return null;
   if (!rom) {
     const c = await chooseLsdj({title: name, savs: [sav], prefer, action: 'Add to the crate'});
@@ -59,11 +60,11 @@ export async function addToCrate({name, rom = null, sav = null, color = 'grey', 
     say(`${name}: making its LSDj fit the FM-1 (only the kits and samples its songs play)…`);
     const carts = await cartsFor({name, rom, sav});
     let first = null;
-    for (const c of carts) { const it = await keep({...c, color, img, from: 'made'}); first ??= it; }
+    for (const c of carts) { const it = await keep({...c, color, img, imgSrc, from: 'made'}); first ??= it; }
     fitSaid(name, carts);
     return first;
   }
-  return keep({name, rom, sav, color, img, from});
+  return keep({name, rom, sav, color, img, imgSrc, from});
 }
 /* the FM-1's slot for LSDj (template.json), once */
 let capacityP = null;
@@ -112,10 +113,10 @@ async function makeFit(item) {
     fitSaid(item.name, carts);
   } catch (e) { say(`${item.name}: couldn't make it fit (${e.message}). Nothing was changed.`, 'bad'); }
 }
-async function keep({name, rom, sav = null, color = 'grey', img = null, from = 'made'}) {
+async function keep({name, rom, sav = null, color = 'grey', img = null, imgSrc = null, from = 'made'}) {
   const r = await addToLibrary('rom', `${name}.gb`, rom, {from});
   const s = sav ? await addToLibrary('sav', `${name}.sav`, sav, {crc: crc32(sav)}) : null;   /* (crc: backups.js knows it kept) */
-  const p = img ? await addToLibrary('img', `${name}.jpg`, img) : null;
+  const p = img ? await addToLibrary('img', `${name}.jpg`, img, imgSrc ? {src: imgSrc} : {}) : null;
   items = addItem(items, {name, rom: r?.id || null, sav: s?.id || null, color, img: p?.id || null});
   save(); await refreshFiles(); setOpen(true); draw();
   return items.find(i => i.rom === r.id && i.sav === (s?.id || null)) ?? null;
@@ -175,13 +176,14 @@ async function tidy(before) {
   for (const id of [...unusedSaves(items, before), ...unusedImages(items, before), ...madeRoms]) await removeFromLibrary(id);
   await refreshFiles();
 }
-/* a card's label: its colour, its picture (Picture…: made small here, kept in this browser) */
+/* a card's label: its colour, its artwork (cropped here: cart-crop.js; kept in this browser with the picture it
+   came from, src, for Re-crop…) */
 const labelOpen = new Set();
-async function setPicture(item, file) {
+async function setArt(item, {img, src}) {
   try {
-    const bytes = await shrinkImage(file), p = await addToLibrary('img', `${item.name}.jpg`, bytes);
+    const p = await addToLibrary('img', `${item.name}.jpg`, img, src ? {src} : {});
     const before = items; items = setImage(items, item.id, p.id); save(); await tidy(before);
-    say(`${item.name}: picture set.`, 'ok');
+    say(`${item.name}: artwork set.`, 'ok');
   } catch (e) { say(`${item.name}: ${e.message}`, 'bad'); }
   drawList();
 }
@@ -486,8 +488,9 @@ function setView(v) {
   drawList();
 }
 
-/* a card: a Game Boy cartridge, its label in the card's colour (the name, the LSDj and songs, the deck holding it),
-   Songs to open the list (each song's blocks, the LSDj's kits), Load A / Load B, a colour, Pair, ✕ */
+/* a card: the one cartridge (cart-face.js): its artwork or colour and initials, the name (edited on the strip), the
+   LSDj and songs, the decks holding it, a warning badge; under it Songs (each song's blocks, the LSDj's kits), what's
+   wrong in words, Load A / Load B, Pair, ⇩, ✕. The artwork window opens the label editor (colour, artwork) */
 function card(item, reorder) {
   const t = describe(item, bytesOf), decks = fm1Decks(), on = heldBy(item, t);
   const name = el('input', {type: 'text', value: item.name, className: 'crate-name', maxLength: 60,
@@ -500,13 +503,18 @@ function card(item, reorder) {
   const romBytes = item.rom && bytesOf(item.rom), tooBig = !!(romBytes && !fitsNow(romBytes, item.rom));
   const canPair = pairFrom && pairFrom !== item.id && (() => { const o = items.find(x => x.id === pairFrom); return o && !!o.rom !== !!item.rom && !!o.sav !== !!item.sav; })();
   const editing = labelOpen.has(item.id);
-  const colour = btn('', () => { if (editing) labelOpen.delete(item.id); else labelOpen.add(item.id); drawList(); },
-    {className: 'crate-colour' + (editing ? ' on' : ''), title: 'Label: colour and picture', ariaLabel: `${item.name}: label colour and picture`});
-  colour.setAttribute('aria-expanded', String(editing));
   const picUrl = item.img ? imageUrl(item.img, bytesOf(item.img)) : null;
-  const editor = editing ? labelEditor({color: item.color, hasImage: !!item.img, name: item.name,
+  const tooNewText = t.tooNew.length ? `LSDj ${t.version} can't open ${t.tooNew.join(', ')} (saved by a newer LSDj${needsOf(t, t.tooNew) ? `: needs ${needsOf(t, t.tooNew)}` : ''})` : null;
+  const warn = noLsdj ? 'no LSDj' : tooBig ? 'too big' : t.tooNew.length ? 'newer songs' : null;
+  const face = cartFace({name: item.name, color: item.color, art: picUrl, decks: on, warn, meta, nameInput: name, editing,
+    warnTitle: noLsdj ? 'No LSDj: not a whole cartridge' : tooBig ? 'Too big for the FM-1 with all its kits' : tooNewText || '',
+    badges: !item.sav ? [{text: 'LSDj only', kind: 'kind', title: 'An LSDj with no songs: Pair it with a .sav'}] : [],
+    onLabel: () => { if (editing) labelOpen.delete(item.id); else labelOpen.add(item.id); drawList(); }});
+  const editor = editing ? labelEditor({color: item.color, hasImage: !!item.img, name: item.name, meta,
     onColor: c => { items = recolorItem(items, item.id, c); save(); drawList(); },
-    onImage: f => void setPicture(item, f),
+    onArt: art => setArt(item, art),
+    original: () => files.get(item.img)?.src ?? null,
+    onError: m => say(`${item.name}: ${m}`, 'bad'),
     onNoImage: async () => { const before = items; items = setImage(items, item.id, null); save(); await tidy(before); drawList(); }}) : null;
   const songs = t.missing ? null : el('details', {className: 'crate-songs', open: openSongs.has(item.id),
     ontoggle: e => { if (e.currentTarget.open) openSongs.add(item.id); else openSongs.delete(item.id); }},
@@ -527,18 +535,10 @@ function card(item, reorder) {
       e.preventDefault();
       items = moveItem(items, from, items.findIndex(x => x.id === item.id)); save(); drawList();
     }},
-    el('div', {className: 'crate-shell', ariaHidden: 'true'}, el('i'), el('i'), el('i')),
-    el('div', {className: 'crate-label' + (picUrl ? ' with-art' : '')},
-      picUrl ? el('img', {className: 'crate-art', src: picUrl, alt: '', draggable: false}) : null,
-      el('div', {className: 'crate-label-top'}, colour,
-        ...t.kinds.map(k => el('span', {className: 'crate-kind', textContent: k})),
-        ...on.map(n => el('span', {className: 'crate-on', textContent: `ON ${n}`, title: `Deck ${n}'s FM-1 has these songs now`}))),
-      name,
-      el('p', {className: 'crate-meta', textContent: meta, title: t.songs.join(', ')}),
-      t.tooNew.length ? el('p', {className: 'crate-needs', textContent: `LSDj ${t.version} can't open ${t.tooNew.join(', ')} (saved by a newer LSDj${needsOf(t, t.tooNew) ? `: needs ${needsOf(t, t.tooNew)}` : ''})`}) : null,
-      noLsdj ? el('p', {className: 'crate-needs', textContent: 'No LSDj: not a whole cartridge. Choose its LSDj.'}) : null,
-      tooBig ? el('p', {className: 'crate-needs', textContent: item.sav ? 'Too big for the FM-1 with all its kits: press Make it fit.' : 'Too big for the FM-1 with all its kits: install it from Install, leaving kits out.'}) : null,
-      editor),
+    face, editor,
+    tooNewText ? el('p', {className: 'crate-needs', textContent: tooNewText}) : null,
+    noLsdj ? el('p', {className: 'crate-needs', textContent: 'No LSDj: not a whole cartridge. Choose its LSDj.'}) : null,
+    tooBig ? el('p', {className: 'crate-needs', textContent: item.sav ? 'Too big for the FM-1 with all its kits: press Make it fit.' : 'Too big for the FM-1 with all its kits: install it from Install, leaving kits out.'}) : null,
     songs,
     el('div', {className: 'crate-acts'},
       ...decks.map(d => loadBtn(item, d, t)),

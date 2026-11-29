@@ -8,7 +8,7 @@
 <!-- every module the page imports at start, fetched at once instead of one import level at a time (tests/preload.mjs) -->
 <link rel="modulepreload" href="lsdj/lsdj-rom.js"><link rel="modulepreload" href="lsdj/lsdj-firmware.js"><link rel="modulepreload" href="lsdj/kits-ui.js"><link rel="modulepreload" href="lsdj/songs-ui.js"><link rel="modulepreload" href="lsdj/lsdj-kit.js"><link rel="modulepreload" href="lsdj/lsdj-usage.js"><link rel="modulepreload" href="lsdj/gamepad.js"><link rel="modulepreload" href="lsdj/link.js"><link rel="modulepreload" href="lsdj/save-file.js"><link rel="modulepreload" href="lsdj/page-theme.js"><link rel="modulepreload" href="lsdj/crate-ui.js"><link rel="modulepreload" href="lsdj/conn-log.js"><link rel="modulepreload" href="lsdj/fm1-numbers.js"><link rel="modulepreload" href="lsdj/backups.js"><link rel="modulepreload" href="lsdj/cartridges.js"><link rel="modulepreload" href="lsdj/carts-ui.js"><link rel="modulepreload" href="lsdj/choose-lsdj.js"><link rel="modulepreload" href="lsdj/choose-fm1.js"><link rel="modulepreload" href="lsdj/fx-model.js"><link rel="modulepreload" href="lsdj/fx-diagram.js">
 <link rel="modulepreload" href="lsdj/zip.js"><link rel="modulepreload" href="lsdj/midiclock.js"><link rel="modulepreload" href="lsdj/dj-ui.js"><link rel="modulepreload" href="lsdj/usb-audio.js"><link rel="modulepreload" href="lsdj/screen.js"><link rel="modulepreload" href="lsdj/popout.js"><link rel="modulepreload" href="lsdj/install.js"><link rel="modulepreload" href="lsdj/swap.js"><link rel="modulepreload" href="emulator/core.js"><link rel="modulepreload" href="emulator/panel.js"><link rel="modulepreload" href="emulator/face.js"><link rel="modulepreload" href="emulator/save-flash.js"><link rel="modulepreload" href="vendor/fm1pkg.js"><link rel="modulepreload" href="lsdj/lsdj-sav.js"><link rel="modulepreload" href="lsdj/crate.js">
-<link rel="modulepreload" href="lsdj/kit-library.js"><link rel="modulepreload" href="lsdj/dj.js"><link rel="modulepreload" href="lsdj/dj-info.js"><link rel="modulepreload" href="lsdj/mixers.js"><link rel="modulepreload" href="lsdj/dj-tempo.js"><link rel="modulepreload" href="lsdj/dj-fx.js"><link rel="modulepreload" href="lsdj/song-key.js"><link rel="modulepreload" href="vendor/fm1ota.js"><link rel="modulepreload" href="lsdj/lsdj-sets.js"><link rel="modulepreload" href="lsdj/cart-work.js"><link rel="modulepreload" href="lsdj/cart-label.js"><link rel="modulepreload" href="lsdj/studio-ui.js"><link rel="modulepreload" href="lsdj/presets-ui.js"><link rel="modulepreload" href="lsdj/presets.js">
+<link rel="modulepreload" href="lsdj/kit-library.js"><link rel="modulepreload" href="lsdj/dj.js"><link rel="modulepreload" href="lsdj/dj-info.js"><link rel="modulepreload" href="lsdj/mixers.js"><link rel="modulepreload" href="lsdj/dj-tempo.js"><link rel="modulepreload" href="lsdj/dj-fx.js"><link rel="modulepreload" href="lsdj/song-key.js"><link rel="modulepreload" href="vendor/fm1ota.js"><link rel="modulepreload" href="lsdj/lsdj-sets.js"><link rel="modulepreload" href="lsdj/cart-work.js"><link rel="modulepreload" href="lsdj/cart-label.js"><link rel="modulepreload" href="lsdj/cart-face.js"><link rel="modulepreload" href="lsdj/studio-ui.js"><link rel="modulepreload" href="lsdj/presets-ui.js"><link rel="modulepreload" href="lsdj/presets.js">
 <script>/* the dev page (dreamsofbacon.github.io/lsdj-burrito-dev/, the site's dev branch): a banner, DEV in the
    title and its own app name; the same code is harmless on the live page */
 if (location.pathname.startsWith('/lsdj-burrito-dev/')) { document.documentElement.classList.add('devpage');
@@ -381,23 +381,19 @@ body.studio-wide main,body.studio-wide .top-in{max-width:1320px}
 .studio-mode.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
 .studio-carts-acts{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px}
 .studio-carts-acts button{font-size:13px;padding:5px 10px}
-/* Build's cards: the DJ crate's cartridges (.crate-cart, below), wider, in a grid; on the light plastic the page's
-   ink, lines and fields follow the plastic in every theme */
-.studio-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;align-items:start}
-.crate-cart.studio-cart{flex:none;min-width:0;margin:0;gap:8px;padding:18px 12px 12px;cursor:default;
-  --ink:var(--plastic-ink);--muted:#5d5a52;--line:#0000002e;--card2:#ffffff59;--warn:#9a5a00;--bad:#a8261b}
-.studio-cart.many .crate-label{box-shadow:inset 0 0 0 2px var(--accent),inset 0 2px 6px #0004}
-.studio-cart.unfit{outline:3px solid var(--warn);outline-offset:-3px}
-.studio-cart.over{outline:3px dashed var(--accent);outline-offset:-3px}
-.studio-cart .crate-label .studio-x{margin-left:auto;padding:1px 7px;font-size:11px;min-height:0}
-.studio-cart .crate-name{font-size:15px}
-.studio-cart .crate-name::placeholder{color:inherit;opacity:.6}
+/* Build's cards: the cartridge (.cf) on the left, what it holds beside it (on a phone: under it) */
+.studio-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:14px;align-items:start}
+.studio-cart{display:flex;flex-wrap:wrap;gap:14px;min-width:0;margin:0;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.studio-cart-face{display:flex;flex-direction:column;gap:8px;flex:none;width:196px}
+.studio-cart-body{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.studio-cart-head{display:flex;align-items:center;gap:6px}
+.studio-cart-head .studio-x{margin-left:auto}
+.studio-cart.unfit{border-color:var(--warn)}
+.studio-cart.many{border-color:var(--accent)}
+.studio-cart.over{outline:2px dashed var(--accent);outline-offset:2px}
 .studio-cart .studio-slots{grid-template-columns:1fr}
-.studio-cart .studio-slotsong .studio-arrow{min-height:0}
-.studio-many{white-space:nowrap}
-.studio-lsdj{width:auto;max-width:10em;padding:1px 4px;min-height:0;font:600 10px/1.4 var(--font-data);letter-spacing:.04em;
-  border:0;border-radius:4px;background:#0003;color:inherit}
-.studio-lsdj option{color:#2a2925;background:#fff}
+.studio-many{font-size:12px;font-weight:600;color:var(--accent);white-space:nowrap}
+.studio-lsdj{width:auto;max-width:14em;padding:3px 8px;font-size:12px;border-radius:999px}
 .studio-x{padding:2px 8px;font-size:12px}
 .studio-meters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12px;color:var(--muted)}
 .studio-meters b{color:var(--ink)}
@@ -456,47 +452,66 @@ body.studio-wide main,body.studio-wide .top-in{max-width:1320px}
 .crate-toggle{font-weight:700;padding:6px 12px}
 .crate-body{display:none;margin-top:6px}
 .dj-crate.open .crate-body{display:block}
-.crate-list{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none;overscroll-behavior-x:contain}
+.crate-list{display:flex;gap:12px;overflow-x:auto;padding:8px 6px 10px;scrollbar-width:none;overscroll-behavior-x:contain}
 .crate-list::-webkit-scrollbar{display:none}
 .crate-top .crate-search{flex:0 1 190px;min-width:110px;padding:6px 9px}
 .crate-top .crate-sort{padding:6px 8px}
 .crate-views{flex:none}
 .crate-count{font:600 11px var(--font-data)}
 .crate-status{margin:2px 0 0}
-/* a card: a Game Boy cartridge, light grey plastic in every theme (its own colours), the top right corner cut, three
-   grip ridges, a label in the card's colour (data-color); ON A / ON B when a deck's FM-1 holds it */
-.crate-cart{--lab:#8a8880;--lab-ink:#fff;--plastic:#c9c6bd;--plastic-ink:#2a2925;
-  position:relative;flex:0 0 212px;display:flex;flex-direction:column;gap:6px;padding:16px 10px 10px;color:var(--plastic-ink);
-  background:linear-gradient(180deg,color-mix(in srgb,var(--plastic) 92%,#fff),var(--plastic) 30%,color-mix(in srgb,var(--plastic) 88%,#000));
-  border-radius:4px 2px 8px 8px;clip-path:polygon(0 0,86% 0,100% 7%,100% 100%,0 100%);cursor:grab;
-  box-shadow:inset 0 -3px 0 #0003,inset 0 1px 0 #fff8}
-.crate-cart[data-color=red]{--lab:#c0453a}.crate-cart[data-color=orange]{--lab:#d9822b}
-.crate-cart[data-color=yellow]{--lab:#d8b43a;--lab-ink:#2a2925}.crate-cart[data-color=green]{--lab:#4f9a55}
-.crate-cart[data-color=teal]{--lab:#2f9a92}.crate-cart[data-color=blue]{--lab:#3f6fbf}.crate-cart[data-color=purple]{--lab:#7b55b5}
-.crate-shell{position:absolute;top:4px;left:12px;right:30%;display:flex;flex-direction:column;gap:2px;pointer-events:none}
-.crate-shell i{display:block;height:2px;border-radius:1px;background:#0002;box-shadow:0 1px 0 #fff7}
-.crate-cart.pairing{outline:3px solid var(--accent);outline-offset:-3px}
-.crate-cart.drop{outline:3px dashed var(--accent);outline-offset:-3px}
-.crate-cart.on-deck .crate-label{box-shadow:inset 0 0 0 2px var(--accent),inset 0 2px 6px #0004}
-.crate-label{display:flex;flex-direction:column;gap:4px;padding:8px 9px 9px;border-radius:6px;background:var(--lab);color:var(--lab-ink);
-  box-shadow:inset 0 2px 6px #0004}
-.crate-label-top{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:20px}
-.crate-label .crate-name{width:100%;padding:2px 0;border:0;border-bottom:1px dashed color-mix(in srgb,var(--lab-ink) 40%,transparent);border-radius:0;
-  background:transparent;color:inherit;font:400 14px/1.2 var(--font-name);letter-spacing:.03em}
-.crate-label .crate-name:focus{outline:2px solid color-mix(in srgb,var(--lab-ink) 70%,transparent);outline-offset:2px}
+/* THE cartridge (lsdj/cart-face.js), the same everywhere (the crate, Studio › Build, Cartridges), 196 × 228: warm grey
+   plastic in every theme, the grip, the top right corner cut, a label recess with a 4:3 artwork window over a name
+   strip in the label colour (data-color, or --lab), the foot. A cart with no picture: its colour lit, fine lines and
+   its initials. Badges in fixed corners (decks top right, a warning top left); on a deck, a glow in the accent. */
+.cf{--lab:#8a8880;--lab-ink:#fff;--plastic-hi:#dcd9d1;--plastic:#c8c5bc;--plastic-lo:#aeaba2;--emboss:#00000038;
+  position:relative;flex:none;width:196px;height:228px;color:#2b2a26;filter:drop-shadow(0 5px 8px #0004) drop-shadow(0 1px 1px #0004)}
+.cf[data-color=red]{--lab:#c0453a}.cf[data-color=orange]{--lab:#d9822b}.cf[data-color=yellow]{--lab:#d8b43a;--lab-ink:#2a2925}
+.cf[data-color=green]{--lab:#4f9a55}.cf[data-color=teal]{--lab:#2f9a92}.cf[data-color=blue]{--lab:#3f6fbf}.cf[data-color=purple]{--lab:#7b55b5}
+.cf.on{filter:drop-shadow(0 0 1px var(--accent)) drop-shadow(0 0 6px color-mix(in srgb,var(--accent) 75%,transparent)) drop-shadow(0 5px 8px #0004)}
+.cf-shell{position:absolute;inset:0;border-radius:5px 5px 11px 11px;clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,0 100%);
+  background:linear-gradient(180deg,var(--plastic-hi),var(--plastic) 22%,var(--plastic) 78%,var(--plastic-lo));
+  box-shadow:inset 0 1px 0 #ffffffb0,inset 0 -3px 0 #00000026,inset 1px 0 0 #ffffff60,inset -1px 0 0 #0000001a}
+.cf-grip{position:absolute;top:7px;left:12px;right:46px;height:12px;background:repeating-linear-gradient(180deg,#0000002a 0 1px,#ffffff80 1px 2px,transparent 2px 3px)}
+.cf-recess{position:absolute;left:10px;right:10px;top:24px;height:176px;border-radius:4px;padding:3px;background:#0000001f;box-shadow:inset 0 1px 2px #0005,0 1px 0 #ffffff90}
+.cf-label{width:100%;height:100%;border-radius:2px;background:var(--lab);display:flex;flex-direction:column;overflow:hidden}
+.cf-window{position:relative;flex:none;width:100%;aspect-ratio:4/3;overflow:hidden;background:var(--lab)}
+.cf-art{position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;margin:0;border:0;border-radius:0;background:none;min-height:0;color:inherit;font:inherit}
+button.cf-art{cursor:pointer}
+button.cf-art:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.cf .cf-pic{position:absolute;inset:0;width:100%;height:100%;margin:0;object-fit:cover;display:block;border-radius:0}
+.cf-mono{position:absolute;inset:0;display:grid;place-items:center;
+  background:radial-gradient(120% 90% at 30% 20%,color-mix(in srgb,var(--lab) 70%,#fff) 0%,var(--lab) 45%,color-mix(in srgb,var(--lab) 65%,#000) 100%)}
+.cf-mono::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,#ffffff14 0 2px,transparent 2px 7px)}
+.cf-mono span{position:relative;font:400 42px/1 var(--font-name);color:color-mix(in srgb,var(--lab) 25%,#fff);text-shadow:0 3px 0 color-mix(in srgb,var(--lab) 55%,#000);letter-spacing:-.02em}
+.cf-edit{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);padding:3px 8px;border-radius:999px;background:#000b;color:#fff;font:600 10px var(--font-data);letter-spacing:.06em;opacity:0;transition:opacity .15s;pointer-events:none}
+button.cf-art:hover .cf-edit,button.cf-art:focus-visible .cf-edit,button.cf-art.on .cf-edit{opacity:1}
+.cf-badges{position:absolute;top:5px;right:5px;display:flex;gap:3px;pointer-events:none}
+.cf-badge{font:600 9px/1 var(--font-data);letter-spacing:.06em;padding:3px 5px;border-radius:3px;white-space:nowrap}
+.cf-badge.deck{background:var(--accent);color:var(--accent-ink);box-shadow:0 1px 2px #0006}
+.cf-badge.kind{background:#1d1c19cc;color:#fff}
+.cf-badge.warn{position:absolute;top:5px;left:5px;background:#1d1c19e6;color:#ffcf6b;pointer-events:auto}
+.cf-strip{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 7px 4px;color:var(--lab-ink);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--lab) 88%,#000),var(--lab));border-top:1px solid #00000030}
+.cf-name{display:block;width:100%;min-width:0;margin:0;padding:1px 0;border:0;border-bottom:1px dashed transparent;border-radius:0;background:transparent;color:inherit;
+  font:400 12px/1.15 var(--font-name);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:0}
+input.cf-name:hover,input.cf-name:focus{border-bottom-color:color-mix(in srgb,var(--lab-ink) 55%,transparent);outline:none}
+input.cf-name::placeholder{color:inherit;opacity:.65}
+.cf .cf-meta{margin:0;font:500 9.5px/1.2 var(--font-data);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cf-foot{position:absolute;left:12px;right:12px;bottom:8px;display:flex;justify-content:space-between;align-items:center;font:600 7.5px var(--font-data);letter-spacing:.2em;color:var(--emboss);text-shadow:0 1px 0 #ffffff90}
+.cf-foot i{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid var(--emboss)}
+@media (prefers-reduced-motion:reduce){.cf-edit{transition:none}}
+/* the crate's card: the cartridge, then (on the page) what's wrong in words, Songs, the buttons */
+.crate-cart{position:relative;flex:0 0 196px;width:196px;display:flex;flex-direction:column;gap:6px;color:var(--ink);cursor:grab}
+.crate-cart.pairing .cf,.crate-cart.drop .cf{filter:drop-shadow(0 0 0 var(--accent)) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 2px var(--accent))}
+.crate-cart.drop{opacity:.85}
 .crate-meta{margin:0;font:500 11px/1.3 var(--font-data);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* songs an LSDj can't open (saved by a newer one): on the label, in the load question */
-.crate-label .crate-needs{margin:0;padding:2px 5px;border-radius:4px;background:#000a;color:#ffd27a;font:600 10px/1.3 var(--font-data)}
+.crate-cart > .crate-needs{margin:0;padding:3px 6px;border-radius:5px;background:color-mix(in srgb,var(--warn,#d9822b) 16%,transparent);color:var(--ink);font:500 11px/1.35 var(--font-data)}
 .crate-ask .crate-needs{margin:4px 0 0}
 .crate-kind{padding:1px 5px;border-radius:4px;background:#0003;font:600 10px/1.4 var(--font-data);letter-spacing:.04em}
 .crate-on{padding:1px 6px;border-radius:4px;background:var(--accent);color:var(--accent-ink);font:700 10px/1.4 var(--font-data);letter-spacing:.06em}
-.crate-colour{width:16px;height:16px;padding:0;border-radius:50%;border:2px solid color-mix(in srgb,var(--lab-ink) 70%,transparent);background:var(--lab);
-  box-shadow:0 0 0 1px #0004}
-/* a cart's label (lsdj/cart-label.js): its picture across the top of the label; the dot opens the editor: the colour
-   swatches, any colour, Picture… (the crate, and each card in Studio › Build) */
-.crate-colour.on{box-shadow:0 0 0 2px var(--accent)}
-.crate-label.with-art{padding-top:0;overflow:hidden}
-.crate-art{display:block;width:calc(100% + 18px);margin:0 -9px 2px;height:84px;object-fit:cover;border-radius:6px 6px 0 0}
+/* the label editor, under a cartridge: colours, any colour, Artwork… / Re-crop… / No picture */
+.crate-cart > .cart-label-edit,.studio-cart-face > .cart-label-edit,.cart-card-face > .cart-label-edit{margin:0;background:var(--card2,#0000000d);color:var(--ink);border:1px solid var(--line)}
+.crate-cart > .cart-label-edit .cart-swatch,.studio-cart-face .cart-swatch,.cart-card-face .cart-swatch{border-color:#0003}
 .cart-label-edit{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:6px;border-radius:6px;background:#0003;color:#fff}
 .cart-swatches{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
 .cart-swatch,.cart-custom{width:22px;height:22px;min-height:0;padding:0;border-radius:50%;border:2px solid #fff8;cursor:pointer;background:#8a8880}
@@ -507,6 +522,28 @@ body.studio-wide main,body.studio-wide .top-in{max-width:1320px}
 .cart-swatch[data-color=red]{background:#c0453a}.cart-swatch[data-color=orange]{background:#d9822b}.cart-swatch[data-color=yellow]{background:#d8b43a}
 .cart-swatch[data-color=green]{background:#4f9a55}.cart-swatch[data-color=teal]{background:#2f9a92}.cart-swatch[data-color=blue]{background:#3f6fbf}
 .cart-swatch[data-color=purple]{background:#7b55b5}
+/* the artwork dialog (lsdj/cart-crop.js): the picture in the label's 4:3 window (drag, size, turn, fit), the cart beside */
+.cart-crop{width:min(860px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+.cart-crop::backdrop{background:#000a}
+.cart-crop h3{margin:0 0 4px}
+.cart-crop .hint{margin:0 0 12px}
+.cc-body{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.cc-left{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.cc-frame{position:relative;width:100%;aspect-ratio:4/3;border-radius:6px;overflow:hidden;background:#111;touch-action:none;cursor:grab;user-select:none}
+.cc-frame.dragging{cursor:grabbing}
+.cc-canvas{position:absolute;inset:0;width:100%;height:100%}
+.cc-thirds{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 2px #ffffffaa;opacity:0;transition:opacity .15s;background:
+  linear-gradient(90deg,transparent 33.2%,#ffffff55 33.2% 33.5%,transparent 33.5% 66.5%,#ffffff55 66.5% 66.8%,transparent 66.8%),
+  linear-gradient(180deg,transparent 33.2%,#ffffff55 33.2% 33.5%,transparent 33.5% 66.5%,#ffffff55 66.5% 66.8%,transparent 66.8%)}
+.cc-frame:hover .cc-thirds,.cc-frame.dragging .cc-thirds{opacity:1}
+.cc-ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.cc-ctl label{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.cc-zoom{width:170px;accent-color:var(--accent)}
+.cc-right{flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;margin:0 auto}
+.cc-cap{font:600 11px var(--font-data);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.cc-preview{min-height:228px}
+.cc-acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+@media (prefers-reduced-motion:reduce){.cc-thirds{transition:none}}
 .cart-pic-acts{display:flex;flex-wrap:wrap;gap:4px}.cart-pic-acts button{font-size:11px;padding:2px 8px;min-height:0}
 .cm-cart-head{display:flex;align-items:center;gap:8px}
 .cm-cartname{flex:1;min-width:0;font-weight:700}
@@ -516,7 +553,7 @@ body.studio-wide main,body.studio-wide .top-in{max-width:1320px}
 .cm-label[data-color=green]{--lab:#4f9a55}.cm-label[data-color=teal]{--lab:#2f9a92}.cm-label[data-color=blue]{--lab:#3f6fbf}.cm-label[data-color=purple]{--lab:#7b55b5}
 .cm-cart .cart-label-edit{background:color-mix(in srgb,var(--card) 70%,#000);color:inherit}
 .crate-songs{font-size:12px}
-.crate-songs summary{cursor:pointer;font:600 11px var(--font-data);text-transform:uppercase;letter-spacing:.06em;color:var(--plastic-ink)}
+.crate-songs summary{cursor:pointer;font:600 11px var(--font-data);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .crate-songs p{margin:2px 0 0;font-size:11px;color:inherit;opacity:.8}
 .crate-songlist{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px;max-height:150px;overflow:auto;scrollbar-width:thin}
 .crate-song{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 6px;font-size:11.5px}
@@ -526,8 +563,7 @@ body.studio-wide main,body.studio-wide .top-in{max-width:1320px}
 .crate-song-acts button{padding:2px 7px;font-size:11px}
 .crate-acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto}
 .crate-acts button{padding:4px 8px;font-size:12px}
-.crate-cart button{color:var(--plastic-ink);background:color-mix(in srgb,var(--plastic) 70%,#fff);border-color:#0003}
-.crate-cart button.on{background:var(--accent);color:var(--accent-ink)}
+.crate-acts button.on{background:var(--accent);color:var(--accent-ink)}
 /* Load: a click asks on the card; held, a fill runs across it (--hold) and it loads at once */
 .crate-load{position:relative;overflow:hidden;isolation:isolate}
 .crate-load::after{content:"";position:absolute;inset:0;z-index:-1;background:var(--accent);transform:scaleX(0);transform-origin:left}
@@ -1293,8 +1329,11 @@ canvas{border:1px solid var(--line);border-radius:6px;image-rendering:pixelated;
 .st-full{display:flex;flex-direction:column;gap:6px;margin:8px 0 12px;padding:12px 14px;border:1px solid var(--accent);border-radius:12px;background:color-mix(in srgb,var(--accent) 10%,var(--card))}
 .st-full p{margin:0}
 .st-tobuild{margin-top:20px;padding-top:10px;border-top:1px solid var(--line)}
-.cart-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
-.cart-card{border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.cart-list{list-style:none;margin:8px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:12px}
+.cart-card{display:flex;flex-wrap:wrap;gap:14px;border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.cart-card-face{display:flex;flex-direction:column;gap:8px;flex:none;width:196px}
+.cart-card-body{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:6px}
+.cart-card-body .row{display:flex;flex-wrap:wrap;gap:6px}
 .cart-card.on{border-color:var(--accent,currentColor)}
 .cart-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .cart-kits summary{cursor:pointer}
@@ -1608,7 +1647,7 @@ button.play{padding:0 5px;margin-right:3px;font-size:11px;line-height:1.5;min-wi
 <label class="check"><input id="rom-experimental" type="checkbox" disabled><span>I understand this firmware is experimental and may not start or sound right, and I have backed up my songs.</span></label>
 <div class="row"><button id="rom-build" type="button" class="primary" aria-describedby="rom-next" disabled>Prepare firmware</button><span class="hint">Builds the file on this computer. Nothing is installed yet.</span></div>
 <details><summary>What's in this version (0.9.98-dev.22)</summary>
-<p>New on the page (with 0.9.98-dev.30): <b>cartridges keep their songs</b>. Choose your <span class="mono">.gb</span> and its <span class="mono">.sav</span> together (in Install or Cartridges), read them both from an FM-1, or add a <span class="mono">.sav</span> to a cartridge in Cartridges. Installing a cartridge that has songs then works like swapping a real cartridge: the songs on the FM-1 are kept first, with the cartridge it had (or as a backup if that LSDj isn't kept here), the new LSDj is installed, and its songs go on once the FM-1 has started. A cartridge with no songs leaves the FM-1's songs as they are. In Studio › Build, a new cartridge is named after the <span class="mono">.sav</span> its songs came from, and <b>Random colours</b> gives every cartridge there a colour of its own (it asks first).</p>
+<p>New on the page (with 0.9.98-dev.30): <b>cartridges keep their songs</b>. Choose your <span class="mono">.gb</span> and its <span class="mono">.sav</span> together (in Install or Cartridges), read them both from an FM-1, or add a <span class="mono">.sav</span> to a cartridge in Cartridges. Installing a cartridge that has songs then works like swapping a real cartridge: the songs on the FM-1 are kept first, with the cartridge it had (or as a backup if that LSDj isn't kept here), the new LSDj is installed, and its songs go on once the FM-1 has started. A cartridge with no songs leaves the FM-1's songs as they are. In Studio › Build, a new cartridge is named after the <span class="mono">.sav</span> its songs came from, and <b>Random colours</b> gives every cartridge there a colour of its own (it asks first). <b>One cartridge look everywhere</b>: the DJ crate, Studio › Build and Cartridges show the same cartridge, its artwork or (with none) its colour and initials, the name on its label. Click the artwork window for the label: <b>Artwork…</b> lets you size and crop a picture to the label (drag, zoom, turn, fit), and <b>Re-crop…</b> goes back to the same picture later.</p>
 <p>New in 0.9.98-dev.30 (a test build), for <b>stability</b>: <b>a stuck main processor is freed sooner, without the 6-second wait</b>. In the hangs, the FM-1's main processor (CPU0) gets stuck while it fetches its own program from flash, while LSDj, on the second processor (CPU1), reads the LSDj cartridge from the same flash. Most of these stalls are freed by pausing CPU1 for a moment (the Log's "stall rescue"), but some weren't, and 6 seconds later the FM-1 restarted. Now, when pausing CPU1 doesn't free it, CPU1 is stopped outright. CPU0 moves on, and CPU1 is started again where it stopped (the song plays on after a short gap) or, if it won't start again, the FM-1 restarts at once rather than after 6 seconds. The Log says "stopped by the stall rescue to free CPU0" each time, which also tells us whether this is the cause. One whole install.</p>
 <p>New in 0.9.98-dev.29 (a test build), for <b>stability</b>: <b>LSDj is never moved to CPU0</b>. When the FM-1's second processor (CPU1, where LSDj runs) stopped making progress for half a second, the FM-1 used to move LSDj onto its main processor (the CPU meter's R5): about 39 frames a second instead of 60, crackling sound, and the main processor so overloaded that it hung a minute later. It stayed that way until the FM-1 was turned off and on. Now, in this order: CPU1 is started again where it stopped, and the song plays on after a short gap; if CPU1 won't start again, the FM-1 restarts itself (a few seconds, the song as last saved, and a DJ deck brings it back in on the next bar); and if CPU1 still won't run within a minute of that, LSDj stops and the screen says to turn it off and on. A restart after a hang no longer keeps CPU1 out either. The Log says each time, and where CPU1 was. On the page, <b>losing the FM-1 in use no longer drops you back to the connect screen</b> when another FM-1 is still plugged in: the page carries on with that one, and the lost one comes back to the list by itself. Untested mixers (the TX-6 and others) now say "(untested)", with what to choose if they do nothing. One whole install.</p>
 <p>New in 0.9.98-dev.28 (a test build): <b>the Log says why a DJ deck's FM-1 stopped</b>. When an FM-1 stops a deck by itself, the Log now says what stopped LSDj: its MIDI clock went quiet for 3 s, a MIDI Stop reached it, a button on it was pressed, or LSDj stopped by itself. It also says how long before the stop the last MIDI clock arrived, and the longest gap in that clock while it played. (A deck stopped as the other deck's FM-1 began an install, and nothing said why.) Also: the DJ page keeps clocking an FM-1 whose MIDI port closed for a moment, instead of dropping it for good, and two page errors when a deck was emptied are fixed. One whole install.</p>

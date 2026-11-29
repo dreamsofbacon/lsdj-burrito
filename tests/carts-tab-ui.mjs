@@ -31,7 +31,7 @@ function synthetic(kits, mark = 0) {
   return rom;
 }
 const files = (input, list) => { const t = new DataTransfer(); for (const [b, n] of list) t.items.add(new File([b], n)); input.files = t.files; input.onchange(); };
-const cardOf = name => [...document.querySelectorAll('#carts .cart-card')].find(c => c.querySelector('b')?.textContent === name);
+const cardOf = name => [...document.querySelectorAll('#carts .cart-card')].find(c => c.querySelector('.crate-name')?.value === name.replace(/.gbc?$/i, ''));
 const button = (box, text) => [...box.querySelectorAll('button')].find(b => b.textContent === text);
 const ticks = () => new Map([...$('rom-kits').querySelectorAll('input[type=checkbox]')].map(i => [+i.value, i.checked]));
 const pick = async (sel, id) => { await until(() => [...sel.options].some(o => o.value === id), 'the cartridge in the picker'); sel.value = id; sel.onchange(); };
@@ -103,7 +103,7 @@ export async function runCartsTabUiTests() {
     const edits = (await cartridges()).filter(c => c.from === 'edited');
     const first = edits.find(c => c.parent === base.id), second = edits.find(c => c.parent === first?.id);
     assert(first && second, 'each edit linked to the one it came from');
-    assert(localStorage.getItem('burrito-install-cart') === second.id, 'Install now opens the newest edit');
+    await until(() => localStorage.getItem('burrito-install-cart') === second.id, 'Install now opens the newest edit');
     assert(first.sav?.name === 'later.sav' && second.sav?.name === 'later.sav', 'a kit edit keeps the songs of the cartridge it came from');
     location.hash = '#carts';
     const clean = await until(() => button($('carts'), 'Clean up 1 copy'), 'the clean-up offered');

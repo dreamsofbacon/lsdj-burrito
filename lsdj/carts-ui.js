@@ -4,7 +4,9 @@
 // it in Songs and kits, rename, download, forget; the .kit files; clean up the copies kit edits leave. And the one
 // cartridge picker Install and Songs and kits use (cartPicker). The cartridge plan, phase 2.
 import {cartridges, cartName, originText, addCartridge, renameCartridge, installCart, crateUses, inBetweenCopies,
-  cleanUp, forgetCartridge, matchCart, notePrint, cartSave, setCartSave, clearCartSave, pairSaves} from './cartridges.js';
+  cleanUp, forgetCartridge, matchCart, notePrint, cartSave, setCartSave, clearCartSave, pairSaves, cartColor, setCartColor, setCartArt} from './cartridges.js';
+import {cartFace} from './cart-face.js';
+import {labelEditor, imageUrl} from './cart-label.js';
 import {parseSav, songsOf, nameText} from './lsdj-sav.js';
 import {prune} from './backups.js';
 import {libraryFiles, addToLibrary, removeFromLibrary, storageState} from './kit-library.js';
@@ -172,6 +174,7 @@ function kitList(c) {
   };
   return d;
 }
+let labelOpen = null, arts = new Map();   /* the cartridge whose label editor is open; artwork by library id */
 function card(c, byId) {
   const kits = listKits(c.bytes), crate = crateUses(c.id).length, mine = installCart() === c.id;
   const status = el('span', {className: 'hint', textContent: ' · checking…'});
@@ -183,16 +186,33 @@ function card(c, byId) {
   const facts = [`LSDj ${lsdjLabel(c.bytes)}`, plural(kits.length, 'kit'),
     c.kits ? `Install puts ${c.kits.length} on the FM-1` : null, originText(c, byId),
     `added ${new Date(c.added).toLocaleDateString([], {dateStyle: 'medium'})}`].filter(Boolean).join(' · ');
-  const rename = () => {
-    const name = prompt('Name this cartridge:', cartName(c));
-    if (name != null) return renameCartridge(c.id, name);
-  };
   const forget = async () => {
     if (!confirm(`Forget ${cartName(c)}? It's removed from this browser only: your own files stay where they are.`)) return;
     await forgetCartridge(c.id); say(`Forgot ${cartName(c)}.`, 'ok');
   };
+  /* the one cartridge (cart-face.js): its artwork or colour and initials, its name (edited on the strip); the artwork
+     window opens the label editor */
+  const shown = cartName(c).replace(/\.gbc?$/i, '');   /* (the label without .gb) */
+  const name = el('input', {type: 'text', className: 'crate-name', value: shown, maxLength: 60,
+    onchange: () => guard(() => renameCartridge(c.id, name.value.trim() && name.value.trim() !== shown ? name.value.trim() : cartName(c)))});
+  name.setAttribute('aria-label', 'Name');
+  const editing = labelOpen === c.id, color = cartColor(c), art = c.art && arts.get(c.art);
+  const songs = cartSave(c), songCount = (() => { try { return songs ? songsOf(parseSav(songs.bytes)).length : 0; } catch { return 0; } })();
+  const face = cartFace({name: shown, color, art: art ? imageUrl(c.art, art.bytes) : null, nameInput: name, editing,
+    meta: [`LSDj ${lsdjLabel(c.bytes)}`, songs ? plural(songCount, 'song') : plural(kits.length, 'kit')].join(' · '),
+    badges: [onFm1?.id === c.id ? {text: 'ON FM-1', title: `${onFm1.fm1} has it`} : null,
+      mine ? {text: 'INSTALL', kind: 'kind', title: 'The one Install opens'} : null].filter(Boolean),
+    onLabel: () => { labelOpen = editing ? null : c.id; void draw(); }});
+  const editor = editing ? labelEditor({color, hasImage: !!art, name: cartName(c),
+    onColor: col => guard(() => setCartColor(c.id, col)),
+    onArt: ({img, src}) => guard(async () => { const e = await addToLibrary('img', `${cartName(c)}.jpg`, img, {src}); await setCartArt(c.id, e.id); say(`${cartName(c)}: artwork set.`, 'ok'); }),
+    original: () => art?.src ?? null,
+    onError: m => say(m, 'bad'),
+    onNoImage: () => guard(() => setCartArt(c.id, null))}) : null;
   return el('li', {className: 'cart-card' + (mine ? ' on' : '')},
-    el('div', {className: 'cart-head'}, el('b', {textContent: cartName(c)}),
+    el('div', {className: 'cart-card-face'}, face, editor),
+    el('div', {className: 'cart-card-body'},
+    el('div', {className: 'cart-head'},
       mine ? el('span', {className: 'badge', textContent: 'Install\'s'}) : null,
       onFm1?.id === c.id ? el('span', {className: 'badge on', textContent: `on ${onFm1.fm1.replace(/^The /, 'the ')}`}) : null,
       crate ? el('span', {className: 'badge', textContent: `in the crate ×${crate}`}) : null),
@@ -204,9 +224,8 @@ function card(c, byId) {
         {className: 'primary', title: 'Open it in Install, with the kits chosen last time'}),
       btn('Use in Songs & kits', () => { document.dispatchEvent(new CustomEvent('songs-this-cart', {detail: {id: c.id}})); location.hash = '#songtools'; },
         {title: 'Kit and sample names for your songs from this LSDj'}),
-      btn('Rename', rename),
       btn('Download .gb', () => download(c.bytes, fileName(c))),
-      btn('Forget', forget, {disabled: !!crate, title: crate ? 'A DJ crate card plays it: remove the card first' : 'Remove it from this browser'})));
+      btn('Forget', forget, {disabled: !!crate, title: crate ? 'A DJ crate card plays it: remove the card first' : 'Remove it from this browser'}))));
 }
 /* the cartridge's songs (its .sav): what they are, add or replace, download, remove */
 function songsLine(c) {
@@ -239,6 +258,7 @@ async function draw() {
   const box = root?.querySelector('#carts-list');
   if (!box) return;
   const files = await libraryFiles(), list = await cartridges();
+  arts = new Map(files.filter(f => f.kind === 'img').map(f => [f.id, f]));
   const kitFiles = files.filter(f => f.kind === 'kit' && isKitBank(f.bytes));
   const byId = new Map(list.map(c => [c.id, c])), inUse = new Set([installCart(), ...list.filter(c => crateUses(c.id).length).map(c => c.id)]);
   const copies = inBetweenCopies(list, {inUse});

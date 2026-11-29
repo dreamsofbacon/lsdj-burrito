@@ -10,6 +10,7 @@ import {djState, rememberSav, readSongAgain, djFuture} from '../lsdj/dj-ui.js';
 import {addToCrate, setCrateHooks} from '../lsdj/crate-ui.js';
 import {dataCrcOf} from '../lsdj/cartridges.js';
 import {listKits} from '../lsdj/lsdj-rom.js';
+import {libraryFiles} from '../lsdj/kit-library.js';
 import {lsdj as fakeLsdj} from './lsdj-fixtures.mjs';
 import {unpackFx, unpackSettings, packSettings, PRESETS, unpackMidi} from '../lsdj/fx-model.js';
 import {pageColours} from '../lsdj/page-theme.js';
@@ -841,7 +842,14 @@ export async function runDjUiTests() {
     { const cv = Object.assign(document.createElement('canvas'), {width: 64, height: 64}); cv.getContext('2d').fillRect(0, 0, 64, 64);
       const pt = new DataTransfer(); pt.items.add(new File([await new Promise(r => cv.toBlob(r, 'image/png'))], 'art.png', {type: 'image/png'}));
       const fi = card().querySelector('.cart-label-edit input[type=file]'); fi.files = pt.files; fi.dispatchEvent(new Event('change')); }
-    await until(() => card().querySelector('.crate-art'), 'the picture on the label');
+    /* (0.9.98-dev.30 page) sized and cropped first: the dialog shows the cart; Use this artwork */
+    const use = await until(() => document.querySelector('dialog.cart-crop[open] .cc-acts button.primary'), 'the artwork dialog');
+    await until(() => document.querySelector('dialog.cart-crop .cc-preview .cf .crate-art'), 'the cart in the dialog shows the crop');
+    use.click();
+    await until(() => card().querySelector('.crate-art') && !document.querySelector('dialog.cart-crop'), 'the picture on the label');
+    { const f = (await libraryFiles()).find(x => x.id === JSON.parse(localStorage.getItem('dj-crate')).find(i => i.name === 'Friday').img);
+      assert(f?.src?.length && f.bytes.length, 'the crop kept with the picture it came from (Re-crop…)'); }
+    assert([...card().querySelectorAll('.cart-pic-acts button')].some(b => b.textContent === 'Re-crop…'), 'Re-crop… offered');
     { const kept = JSON.parse(localStorage.getItem('dj-crate')).find(i => i.name === 'Friday');
       assert(kept.color === '#ffee00' && /^[0-9a-f]{64}$/.test(kept.img), `kept: ${JSON.stringify(kept)}`); }
     [...card().querySelectorAll('.cart-pic-acts button')].find(b => b.textContent === 'No picture').click();

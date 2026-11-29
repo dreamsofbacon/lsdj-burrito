@@ -68,6 +68,12 @@ export function pairSaves(files) {
   return {pairs, loose: savs.filter(s => !used.has(s))};
 }
 export const renameCartridge = (id, label) => updateLibrary(id, {label: String(label || '').trim().slice(0, 60)});
+/* its label (cart-face.js): a colour (a preset or #rrggbb; none chosen: one of the presets, steady from its id) and
+   its artwork (a library id, kind 'img', or null) */
+const LOOK = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
+export const cartColor = c => c?.color || LOOK[[...String(c?.id || '')].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % LOOK.length];
+export const setCartColor = (id, color) => updateLibrary(id, {color});
+export const setCartArt = (id, art) => updateLibrary(id, {art: art || null});
 /* the kits Install puts on the FM-1 from this cartridge (logical bank numbers) */
 export const saveKitChoice = (id, banks) => updateLibrary(id, {kits: [...banks].sort((a, b) => a - b)});
 

@@ -14,7 +14,8 @@
 // this browser.
 import {libraryFiles, addToLibrary, hashOf} from './kit-library.js';
 import {cartWork as call} from './cart-work.js';
-import {labelEditor, paintLabel, shrinkImage} from './cart-label.js';
+import {labelEditor, paintLabel} from './cart-label.js';
+import {cartFace} from './cart-face.js';
 import {FULL_LSDJ, buildSlot} from './lsdj-rom.js';
 import {kitSlots} from './lsdj-kit.js';
 import {addToCrate} from './crate-ui.js';
@@ -500,70 +501,72 @@ function madeRow(c, m, i, many) {
 function cartCard(c, p) {
   const v = ui.view, lab = c.label, made = ui.made[c.id], title = cartTitle(c), byId = new Map(v.songs.map(s => [s.id, s]));
   const parts = p?.parts ?? [], many = parts.length > 1, cap = Math.floor(capacity / 1024);
-  /* (Colin, 2026-11-29: the cards look like the DJ crate's cartridges: the same plastic, ridges and label) */
-  const card = el('section', {className: 'crate-cart studio-cart' + (p && !p.fits ? ' unfit' : '') + (many ? ' many' : '')});
+  /* (Colin, 2026-11-29) the one cartridge (cart-face.js) on the left, what it holds beside it */
+  const card = el('section', {className: 'studio-cart' + (p && !p.fits ? ' unfit' : '') + (many ? ' many' : '')});
   card.setAttribute('aria-label', title); card.dataset.id = c.id;
   paintLabel(card, lab.color);
   dropOn(card, c.id);
   const editing = ui.labelOpen === c.id;
-  const swatch = btn('', () => { ui.labelOpen = editing ? null : c.id; draw(); }, {className: 'crate-colour' + (editing ? ' on' : ''), title: 'Label: colour and picture'});
-  swatch.setAttribute('aria-label', `${title}: label colour and picture`); swatch.setAttribute('aria-expanded', String(editing));
   const own = el('input', {type: 'text', className: 'crate-name cm-cartname', value: c.name, placeholder: `Cart ${ui.carts.indexOf(c) + 1}`, maxLength: 60, oninput: () => { c.name = own.value.trim(); ui.made = {}; }});
   own.setAttribute('aria-label', `Cartridge ${ui.carts.indexOf(c) + 1} name`);
   own.onchange = () => draw();
   const withSel = el('select', {className: 'studio-lsdj', onchange: () => change(() => { c.lsdjId = withSel.value || null; })});
-  withSel.append(new Option(p?.lsdj ? `LSDj ${p.lsdj.version}${p.lsdj.full ? ' ✓' : ''}` : 'LSDj', ''), ...v.roms.map(r => new Option(`LSDj ${r.version}${r.full ? ' ✓' : ''} (${r.name})`, r.id)));
+  withSel.append(new Option(p?.lsdj ? `LSDj ${p.lsdj.version}${p.lsdj.full ? ' ✓' : ''}` : 'LSDj: automatic', ''), ...v.roms.map(r => new Option(`LSDj ${r.version}${r.full ? ' ✓' : ''} (${r.name})`, r.id)));
   withSel.value = c.lsdjId ?? ''; withSel.setAttribute('aria-label', `${title}: built with`);
   withSel.title = c.lsdjId ? 'Chosen for this cartridge' : 'Automatic: the LSDj the page builds with, or one that opens these songs';
   const kitsOn = parts.length === 1 ? parts[0].kits : parts.reduce((n, x) => n + x.kits, 0);
   const meta = [plural(c.songIds.length, 'song'), p ? plural(kitsOn, 'kit') : null].filter(Boolean).join(' · ');
-  card.append(el('div', {className: 'crate-shell', ariaHidden: 'true'}, el('i'), el('i'), el('i')),
-    el('div', {className: 'crate-label' + (lab.url ? ' with-art' : '')},
-      lab.url ? el('img', {className: 'crate-art', src: lab.url, alt: '', draggable: false}) : null,
-      el('div', {className: 'crate-label-top'}, swatch, withSel,
-        many ? el('span', {className: 'crate-kind studio-many', textContent: `makes ${parts.length} cartridges`}) : null,
-        btn('✕', () => change(() => { moveSongs([...c.songIds], null); ui.carts = ui.carts.filter(x => x !== c); }), {className: 'studio-x', ariaLabel: `Remove ${title} (its songs go back to the loose songs)`, title: 'Remove this cartridge: its songs go back to the loose songs'})),
-      own,
-      el('p', {className: 'crate-meta', textContent: meta}),
-      editing ? labelEditor({color: lab.color, hasImage: !!lab.img, name: title,
-        onColor: col => { lab.color = col; draw(); },
-        onImage: f => guard(async () => { lab.img = await shrinkImage(f); if (lab.url) URL.revokeObjectURL(lab.url); lab.url = URL.createObjectURL(new Blob([lab.img], {type: 'image/jpeg'})); draw(); }),
-        onNoImage: () => { lab.img = null; if (lab.url) URL.revokeObjectURL(lab.url); lab.url = null; draw(); }}) : null));
-  if (p?.lsdj && !p.lsdj.full && c.songIds.length) card.append(el('p', {className: 'hint studio-small', textContent: `With LSDj ${p.lsdj.version} the DJ layout has no SYNC, play state or rows.`}));
+  const missing = c.songIds.some(id => byId.get(id)?.status === 'missing');
+  const face = cartFace({name: title, color: lab.color, art: lab.url, meta, nameInput: own, editing,
+    warn: p && !p.fits ? "won't fit" : missing ? 'kit missing' : null,
+    badges: many ? [{text: `×${parts.length}`, kind: 'kind', title: `makes ${parts.length} cartridges`}] : [],
+    onLabel: () => { ui.labelOpen = editing ? null : c.id; draw(); }});
+  const editor = editing ? labelEditor({color: lab.color, hasImage: !!lab.img, name: title, meta,
+    onColor: col => { lab.color = col; draw(); },
+    onArt: ({img, src}) => { lab.img = img; lab.src = src; if (lab.url) URL.revokeObjectURL(lab.url); lab.url = URL.createObjectURL(new Blob([img], {type: 'image/jpeg'})); draw(); },
+    original: () => lab.src ?? null,
+    onError: m => say(m, 'bad'),
+    onNoImage: () => { lab.img = lab.src = null; if (lab.url) URL.revokeObjectURL(lab.url); lab.url = null; draw(); }}) : null;
+  const body = el('div', {className: 'studio-cart-body'});
+  body.append(el('div', {className: 'studio-cart-head'}, withSel,
+    many ? el('span', {className: 'studio-many', textContent: `makes ${parts.length} cartridges`}) : null,
+    btn('✕', () => change(() => { moveSongs([...c.songIds], null); ui.carts = ui.carts.filter(x => x !== c); }), {className: 'studio-x', ariaLabel: `Remove ${title} (its songs go back to the loose songs)`, title: 'Remove this cartridge: its songs go back to the loose songs'})));
+  card.append(el('div', {className: 'studio-cart-face'}, face, editor), body);
+  if (p?.lsdj && !p.lsdj.full && c.songIds.length) body.append(el('p', {className: 'hint studio-small', textContent: `With LSDj ${p.lsdj.version} the DJ layout has no SYNC, play state or rows.`}));
   /* what it makes */
   if (parts.length === 1) {
     const x = parts[0];
-    card.append(el('div', {className: 'studio-meters'}, meter('Songs', x.songs, SLOTS, `${x.songs}/${SLOTS}`), meter('Space', x.kib, cap, `${x.kib}/${cap} KB`), meter('Blocks', x.blocks, BLOCKS, `${x.blocks}/${BLOCKS}`)),
+    body.append(el('div', {className: 'studio-meters'}, meter('Songs', x.songs, SLOTS, `${x.songs}/${SLOTS}`), meter('Space', x.kib, cap, `${x.kib}/${cap} KB`), meter('Blocks', x.blocks, BLOCKS, `${x.blocks}/${BLOCKS}`)),
       el('p', {className: 'hint studio-small', textContent: x.kits ? `${plural(x.kits, 'kit')}: ${x.kitNames.join(', ')}` : 'No kits'}));
   } else if (many) {
-    card.append(el('p', {className: 'hint studio-small', textContent: `${plural(c.songIds.length, 'song')}, every sample kept: songs that share kits are in the same cartridge.`}),
+    body.append(el('p', {className: 'hint studio-small', textContent: `${plural(c.songIds.length, 'song')}, every sample kept: songs that share kits are in the same cartridge.`}),
       el('ol', {className: 'studio-parts'}, ...parts.map((x, i) => el('li', {}, el('b', {textContent: `${title} ${i + 1}`}), el('span', {textContent: plural(x.songs, 'song')}),
         el('span', {className: 'hint', textContent: plural(x.kits, 'kit')}), el('span', {className: 'studio-bar'}, el('i', {style: `width:${Math.min(100, x.kib * 100 / cap)}%`})),
         el('span', {className: 'hint', textContent: `${x.kib}/${cap} KB`})))));
   }
   /* its songs, in slot order (in each cartridge, when it makes several) */
   const open = ui.showAll.has(c.id);
-  if (!c.songIds.length) card.append(el('p', {className: 'hint studio-empty', textContent: 'Drag songs here.'}));
+  if (!c.songIds.length) body.append(el('p', {className: 'hint studio-empty', textContent: 'Drag songs here.'}));
   else if (many) {
-    if (open) parts.forEach((x, i) => card.append(el('h4', {className: 'studio-part-name', textContent: `${title} ${i + 1}`}),
+    if (open) parts.forEach((x, i) => body.append(el('h4', {className: 'studio-part-name', textContent: `${title} ${i + 1}`}),
       el('ol', {className: 'studio-slots'}, ...x.songIds.map((id, k) => byId.get(id) && slotItem(c, byId.get(id), k, false)))));
   } else {
     const ids = open ? c.songIds : c.songIds.slice(0, SHOWN);
-    card.append(el('ol', {className: 'studio-slots'}, ...ids.map((id, k) => byId.get(id) && slotItem(c, byId.get(id), k, open || c.songIds.length <= SHOWN))));
+    body.append(el('ol', {className: 'studio-slots'}, ...ids.map((id, k) => byId.get(id) && slotItem(c, byId.get(id), k, open || c.songIds.length <= SHOWN))));
   }
   if (c.songIds.length > SHOWN || (many && c.songIds.length))
-    card.append(btn(open ? 'Show fewer' : many ? `Show the songs (${c.songIds.length})` : `Show all ${c.songIds.length} songs`, () => { open ? ui.showAll.delete(c.id) : ui.showAll.add(c.id); draw(); }, {className: 'studio-link'}));
+    body.append(btn(open ? 'Show fewer' : many ? `Show the songs (${c.songIds.length})` : `Show all ${c.songIds.length} songs`, () => { open ? ui.showAll.delete(c.id) : ui.showAll.add(c.id); draw(); }, {className: 'studio-link'}));
   /* what's wrong with it */
   for (const id of c.songIds) {
     const s = byId.get(id);
-    if (s?.status === 'missing') card.append(el('p', {className: 'bad studio-small'}, `${s.name}: kit ${s.kits.filter(k => k.missing).map(k => hex(k.number)).join(', ')} isn't in your LSDj files, so its notes are silent. `,
+    if (s?.status === 'missing') body.append(el('p', {className: 'bad studio-small'}, `${s.name}: kit ${s.kits.filter(k => k.missing).map(k => hex(k.number)).join(', ')} isn't in your LSDj files, so its notes are silent. `,
       btn('Pick a kit', () => openKits(s.id), {className: 'studio-link'})));
   }
   for (const x of parts) {
-    for (const l of x.lost) card.append(el('p', {className: 'warn studio-small', textContent: `Won't fit, so silent: ${l}`}));
-    if (x.leftOut.length) card.append(el('p', {className: 'warn studio-small', textContent: `Not in this cartridge (its .sav is full): ${x.leftOut.join(', ')}`}));
+    for (const l of x.lost) body.append(el('p', {className: 'warn studio-small', textContent: `Won't fit, so silent: ${l}`}));
+    if (x.leftOut.length) body.append(el('p', {className: 'warn studio-small', textContent: `Not in this cartridge (its .sav is full): ${x.leftOut.join(', ')}`}));
   }
-  for (const s of p?.songs ?? []) if (s.tooNew) card.append(el('p', {className: 'warn studio-small', textContent: `${s.name} was saved by a newer LSDj than this one opens: choose a newer LSDj for this cartridge.`}));
+  for (const s of p?.songs ?? []) if (s.tooNew) body.append(el('p', {className: 'warn studio-small', textContent: `${s.name} was saved by a newer LSDj than this one opens: choose a newer LSDj for this cartridge.`}));
   /* make it; then the crate, Install, or a download */
   const foot = el('div', {className: 'studio-cart-foot'});
   if (made) {
@@ -571,7 +574,7 @@ function cartCard(c, p) {
     if (made.parts.length > 1 && made.parts.some(m => !m.added && m.fits))
       foot.append(btn(`Add all ${made.parts.length} to the DJ crate`, async () => { for (const m of made.parts) if (!m.added && m.fits) await addOne(m); }, {className: 'primary'}));
   } else if (p && c.songIds.length) foot.append(btn(many ? `Make ${parts.length} cartridges` : 'Make this cartridge', () => make([c.id]), {disabled: !p.lsdj}));
-  if (foot.childElementCount) card.append(foot);
+  if (foot.childElementCount) body.append(foot);
   return card;
 }
 function drawCarts(box) {
@@ -663,7 +666,7 @@ async function markBuilt(m) {
 async function addOne(m) {
   const c = cartOf(m.id), lab = c?.label ?? {};
   await markBuilt(m);
-  await addToCrate({name: m.title, rom: m.rom, sav: m.sav, color: lab.color || 'grey', img: lab.img || null, from: 'made'});
+  await addToCrate({name: m.title, rom: m.rom, sav: m.sav, color: lab.color || 'grey', img: lab.img || null, imgSrc: lab.src || null, from: 'made'});
   m.added = true; await sendLibrary();
   say([`${m.title} is in the DJ crate: load it onto a deck in `, el('a', {href: '#live-sec', textContent: 'Perform › DJ'}), '.'], 'ok'); draw();
 }
