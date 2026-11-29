@@ -216,7 +216,7 @@ export async function runStudioUiTests() {
   assert(/^FRIDAY( \d+)?$/.test(big.name), `songs from a .sav and .lsdsng files: named after the .sav: ${big.name}`);
   buttons('Start a new card')[0].click();
   await until(() => studioState().carts.filter(c => c.songIds.length).map(c => c.songIds.length).join() === '32,8', () => `split into 32 + 8: ${studioState().carts.map(c => c.songIds.length)}`);
-  assert(!box.querySelector('.studio-many'), 'no card makes several now');
+  await until(() => !box.querySelector('.studio-many'), () => `no card makes several now: ${box.querySelector('.studio-many')?.textContent} ${studioState().carts.map(c => c.songIds.length)}`);
   await clearLibrary();
   try { localStorage.removeItem('studio-full'); } catch {}
   return 'PASS studio: LSDj versions and songs dropped (a stray file skipped), sorted into a card named after its save, a song dragged into another card, moved out and back with its menu, reordered, two ticked and moved at once (the card named after their save), random colours (asked first), an empty card removed, a missing kit left silent, the full-card choice kept, both made (Install asks in the card), added to the DJ crate; 40 songs in one card make two cartridges, or split 32 + 8 into two cards';

@@ -500,26 +500,35 @@ function madeRow(c, m, i, many) {
 function cartCard(c, p) {
   const v = ui.view, lab = c.label, made = ui.made[c.id], title = cartTitle(c), byId = new Map(v.songs.map(s => [s.id, s]));
   const parts = p?.parts ?? [], many = parts.length > 1, cap = Math.floor(capacity / 1024);
-  const card = el('section', {className: 'studio-cart' + (p && !p.fits ? ' unfit' : '') + (many ? ' many' : '')});
+  /* (Colin, 2026-11-29: the cards look like the DJ crate's cartridges: the same plastic, ridges and label) */
+  const card = el('section', {className: 'crate-cart studio-cart' + (p && !p.fits ? ' unfit' : '') + (many ? ' many' : '')});
   card.setAttribute('aria-label', title); card.dataset.id = c.id;
+  paintLabel(card, lab.color);
   dropOn(card, c.id);
-  const swatch = el('button', {type: 'button', className: 'cm-label studio-swatch' + (lab.url ? ' with-art' : ''), onclick: () => { ui.labelOpen = ui.labelOpen === c.id ? null : c.id; draw(); }},
-    lab.url ? el('img', {src: lab.url, alt: ''}) : null);
-  swatch.setAttribute('aria-label', `${title}: label colour and picture`); swatch.setAttribute('aria-expanded', String(ui.labelOpen === c.id));
-  paintLabel(swatch, lab.color);
-  const own = el('input', {type: 'text', className: 'cm-cartname', value: c.name, placeholder: `Cart ${ui.carts.indexOf(c) + 1}`, maxLength: 60, oninput: () => { c.name = own.value.trim(); ui.made = {}; }});
+  const editing = ui.labelOpen === c.id;
+  const swatch = btn('', () => { ui.labelOpen = editing ? null : c.id; draw(); }, {className: 'crate-colour' + (editing ? ' on' : ''), title: 'Label: colour and picture'});
+  swatch.setAttribute('aria-label', `${title}: label colour and picture`); swatch.setAttribute('aria-expanded', String(editing));
+  const own = el('input', {type: 'text', className: 'crate-name cm-cartname', value: c.name, placeholder: `Cart ${ui.carts.indexOf(c) + 1}`, maxLength: 60, oninput: () => { c.name = own.value.trim(); ui.made = {}; }});
   own.setAttribute('aria-label', `Cartridge ${ui.carts.indexOf(c) + 1} name`);
   own.onchange = () => draw();
   const withSel = el('select', {className: 'studio-lsdj', onchange: () => change(() => { c.lsdjId = withSel.value || null; })});
   withSel.append(new Option(p?.lsdj ? `LSDj ${p.lsdj.version}${p.lsdj.full ? ' ✓' : ''}` : 'LSDj', ''), ...v.roms.map(r => new Option(`LSDj ${r.version}${r.full ? ' ✓' : ''} (${r.name})`, r.id)));
   withSel.value = c.lsdjId ?? ''; withSel.setAttribute('aria-label', `${title}: built with`);
   withSel.title = c.lsdjId ? 'Chosen for this cartridge' : 'Automatic: the LSDj the page builds with, or one that opens these songs';
-  card.append(el('div', {className: 'studio-cart-head'}, swatch, own, many ? el('span', {className: 'studio-many', textContent: `makes ${parts.length} cartridges`}) : null, withSel,
-    btn('✕', () => change(() => { moveSongs([...c.songIds], null); ui.carts = ui.carts.filter(x => x !== c); }), {className: 'studio-x', ariaLabel: `Remove ${title} (its songs go back to the loose songs)`, title: 'Remove this cartridge: its songs go back to the loose songs'})));
-  if (ui.labelOpen === c.id) card.append(labelEditor({color: lab.color, hasImage: !!lab.img, name: title,
-    onColor: col => { lab.color = col; draw(); },
-    onImage: f => guard(async () => { lab.img = await shrinkImage(f); if (lab.url) URL.revokeObjectURL(lab.url); lab.url = URL.createObjectURL(new Blob([lab.img], {type: 'image/jpeg'})); draw(); }),
-    onNoImage: () => { lab.img = null; if (lab.url) URL.revokeObjectURL(lab.url); lab.url = null; draw(); }}));
+  const kitsOn = parts.length === 1 ? parts[0].kits : parts.reduce((n, x) => n + x.kits, 0);
+  const meta = [plural(c.songIds.length, 'song'), p ? plural(kitsOn, 'kit') : null].filter(Boolean).join(' · ');
+  card.append(el('div', {className: 'crate-shell', ariaHidden: 'true'}, el('i'), el('i'), el('i')),
+    el('div', {className: 'crate-label' + (lab.url ? ' with-art' : '')},
+      lab.url ? el('img', {className: 'crate-art', src: lab.url, alt: '', draggable: false}) : null,
+      el('div', {className: 'crate-label-top'}, swatch, withSel,
+        many ? el('span', {className: 'crate-kind studio-many', textContent: `makes ${parts.length} cartridges`}) : null,
+        btn('✕', () => change(() => { moveSongs([...c.songIds], null); ui.carts = ui.carts.filter(x => x !== c); }), {className: 'studio-x', ariaLabel: `Remove ${title} (its songs go back to the loose songs)`, title: 'Remove this cartridge: its songs go back to the loose songs'})),
+      own,
+      el('p', {className: 'crate-meta', textContent: meta}),
+      editing ? labelEditor({color: lab.color, hasImage: !!lab.img, name: title,
+        onColor: col => { lab.color = col; draw(); },
+        onImage: f => guard(async () => { lab.img = await shrinkImage(f); if (lab.url) URL.revokeObjectURL(lab.url); lab.url = URL.createObjectURL(new Blob([lab.img], {type: 'image/jpeg'})); draw(); }),
+        onNoImage: () => { lab.img = null; if (lab.url) URL.revokeObjectURL(lab.url); lab.url = null; draw(); }}) : null));
   if (p?.lsdj && !p.lsdj.full && c.songIds.length) card.append(el('p', {className: 'hint studio-small', textContent: `With LSDj ${p.lsdj.version} the DJ layout has no SYNC, play state or rows.`}));
   /* what it makes */
   if (parts.length === 1) {

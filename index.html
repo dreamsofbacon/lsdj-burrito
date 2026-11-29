@@ -381,18 +381,23 @@ body.studio-wide main,body.studio-wide .top-in{max-width:1320px}
 .studio-mode.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
 .studio-carts-acts{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px}
 .studio-carts-acts button{font-size:13px;padding:5px 10px}
-.studio-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-.studio-cart{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
-.studio-cart.many{border-color:var(--accent)}
-.studio-cart.unfit{border-color:var(--warn)}
-.studio-cart.over{outline:2px dashed var(--accent);outline-offset:2px}
-.studio-cart .cart-label-edit{background:var(--card2);color:inherit}
-.studio-cart-head{display:flex;align-items:center;gap:6px}
-.studio-cart-head .cm-cartname{flex:1;min-width:0;font:15px var(--font-name);letter-spacing:.03em;background:none;color:var(--ink);border:1px solid transparent;border-radius:6px;padding:4px 6px}
-.studio-cart-head .cm-cartname:hover,.studio-cart-head .cm-cartname:focus{border-color:var(--line)}
-.studio-swatch{width:28px;height:22px;padding:0;border:0;cursor:pointer}
-.studio-many{font-size:12px;font-weight:600;color:var(--accent);white-space:nowrap}
-.studio-lsdj{width:auto;max-width:9.5em;padding:2px 6px;font-size:12px;border-radius:999px}
+/* Build's cards: the DJ crate's cartridges (.crate-cart, below), wider, in a grid; on the light plastic the page's
+   ink, lines and fields follow the plastic in every theme */
+.studio-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;align-items:start}
+.crate-cart.studio-cart{flex:none;min-width:0;margin:0;gap:8px;padding:18px 12px 12px;cursor:default;
+  --ink:var(--plastic-ink);--muted:#5d5a52;--line:#0000002e;--card2:#ffffff59;--warn:#9a5a00;--bad:#a8261b}
+.studio-cart.many .crate-label{box-shadow:inset 0 0 0 2px var(--accent),inset 0 2px 6px #0004}
+.studio-cart.unfit{outline:3px solid var(--warn);outline-offset:-3px}
+.studio-cart.over{outline:3px dashed var(--accent);outline-offset:-3px}
+.studio-cart .crate-label .studio-x{margin-left:auto;padding:1px 7px;font-size:11px;min-height:0}
+.studio-cart .crate-name{font-size:15px}
+.studio-cart .crate-name::placeholder{color:inherit;opacity:.6}
+.studio-cart .studio-slots{grid-template-columns:1fr}
+.studio-cart .studio-slotsong .studio-arrow{min-height:0}
+.studio-many{white-space:nowrap}
+.studio-lsdj{width:auto;max-width:10em;padding:1px 4px;min-height:0;font:600 10px/1.4 var(--font-data);letter-spacing:.04em;
+  border:0;border-radius:4px;background:#0003;color:inherit}
+.studio-lsdj option{color:#2a2925;background:#fff}
 .studio-x{padding:2px 8px;font-size:12px}
 .studio-meters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12px;color:var(--muted)}
 .studio-meters b{color:var(--ink)}
