@@ -80,3 +80,35 @@ assert.equal(hit.cart.id, a.id, 'a CRC kept when read from an FM-1'); assert.dee
 for (let n = 0; n < 20; n++) await C.notePrint(a.id, 1000 + n, [8]);
 assert.equal((await C.cartridges()).find(c => c.id === a.id).prints.length, 12, 'the last 12 kept');
 console.log('cartridges: checked, kept once, named, kit choice, edit chains cleaned up, crate cards protected, an FM-1 matched to its cartridge');
+
+/* a cartridge's songs (0.9.98-dev.30 page): a .sav checked and kept with it (the 16-byte footer dropped), replaced,
+   removed; given when it's added; a .gb and .sav chosen together paired by name, or a lone one with a lone one */
+const {blank} = await import('./lsdj-fixtures.mjs');
+const sv = blank(); sv[0] = 7;
+assert.throws(() => C.checkSav(new Uint8Array(1000), 'x.sav'), /isn't an LSDj .sav/);
+assert.throws(() => C.checkSav(new Uint8Array(0x20000), 'empty.sav'), /isn't an LSDj .sav/, 'LSDj never set it up');
+const withFooter = new Uint8Array(0x20010); withFooter.set(sv);
+assert.equal(C.checkSav(withFooter, 'f.sav').length, 0x20000);
+assert.equal(C.cartSave(a), null);
+let k = await C.setCartSave(a.id, withFooter, 'lsdj.sav');
+assert.equal(C.cartSave(k).name, 'lsdj.sav'); assert.equal(C.cartSave(k).bytes.length, 0x20000); assert.equal(C.cartSave(k).bytes[0], 7);
+assert.equal(typeof C.cartSave(k).crc, 'number');
+assert.equal(C.cartSave((await C.cartridges()).find(c => c.id === a.id)).name, 'lsdj.sav', 'kept');
+await assert.rejects(C.setCartSave(a.id, new Uint8Array(5), 'bad.sav'));
+assert.equal(C.cartSave((await C.cartridges()).find(c => c.id === a.id)).name, 'lsdj.sav', 'a bad one changes nothing');
+await C.clearCartSave(a.id);
+assert.equal(C.cartSave((await C.cartridges()).find(c => c.id === a.id)), null, 'removed');
+await assert.rejects(C.addCartridge(rom(30), 'bad pair.gb', {sav: {bytes: new Uint8Array(9), name: 'bad.sav'}}));
+assert.ok(!(await C.cartridges()).some(c => c.name === 'bad pair.gb'), 'a bad .sav: the LSDj is not added either');
+const p = await C.addCartridge(rom(31), 'pair.gb', {sav: {bytes: sv, name: 'pair.sav'}});
+assert.equal(C.cartSave(p).name, 'pair.sav');
+const f = n => ({name: n});
+let pr = C.pairSaves([f('a.gb'), f('b.gb'), f('B.sav'), f('a.sav'), f('c.sav')]);
+assert.equal(pr.pairs.get(pr.pairs.keys().next().value).name, 'a.sav');
+assert.deepEqual([...pr.pairs].map(([g, s]) => [g.name, s.name]), [['a.gb', 'a.sav'], ['b.gb', 'B.sav']]);
+assert.deepEqual(pr.loose.map(s => s.name), ['c.sav']);
+pr = C.pairSaves([f('lsdj 9.4.gb'), f('my songs.sav')]);
+assert.deepEqual([...pr.pairs].map(([g, s]) => [g.name, s.name]), [['lsdj 9.4.gb', 'my songs.sav']], 'one with one');
+pr = C.pairSaves([f('only.sav')]);
+assert.equal(pr.pairs.size, 0); assert.equal(pr.loose.length, 1);
+console.log('cartridges: songs (.sav) kept with a cartridge, checked, replaced, removed, paired with their .gb');

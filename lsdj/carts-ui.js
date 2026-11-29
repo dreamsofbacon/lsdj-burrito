@@ -4,7 +4,9 @@
 // it in Songs and kits, rename, download, forget; the .kit files; clean up the copies kit edits leave. And the one
 // cartridge picker Install and Songs and kits use (cartPicker). The cartridge plan, phase 2.
 import {cartridges, cartName, originText, addCartridge, renameCartridge, installCart, crateUses, inBetweenCopies,
-  cleanUp, forgetCartridge, matchCart, notePrint} from './cartridges.js';
+  cleanUp, forgetCartridge, matchCart, notePrint, cartSave, setCartSave, clearCartSave, pairSaves} from './cartridges.js';
+import {parseSav, songsOf, nameText} from './lsdj-sav.js';
+import {prune} from './backups.js';
 import {libraryFiles, addToLibrary, removeFromLibrary, storageState} from './kit-library.js';
 import {identifyRom, listKits, checkRomFile} from './lsdj-rom.js';
 import {lsdjLabel} from './lsdj-sets.js';
@@ -52,10 +54,48 @@ export async function readAndKeep(progress = () => {}) {
   const {fm1} = await installedCartInfo();
   const slot = await readInstalledCartridge(progress);
   const rom = romFromSlot(slot), crc = new DataView(slot.buffer, slot.byteOffset).getUint32(16, true) >>> 0;
-  const c = await addCartridge(rom, `LSDj read from ${fm1.replace(/^The /, 'the ')} ${new Date().toLocaleDateString([], {dateStyle: 'medium'})}.gb`, {from: 'fm1', fm1});
+  let c = await addCartridge(rom, `LSDj read from ${fm1.replace(/^The /, 'the ')} ${new Date().toLocaleDateString([], {dateStyle: 'medium'})}.gb`, {from: 'fm1', fm1});
   await notePrint(c.id, crc, listKits(rom).map(k => k.bank));
   onFm1 = {id: c.id, fm1};
+  c = await keepFm1Songs(c, progress).catch(() => c);   /* (its songs too: a cartridge keeps its own) */
   return c;
+}
+/* the songs on the FM-1 in use, kept with cartridge c (the one it has), unless they're kept with it already -> the entry */
+async function keepFm1Songs(c, progress = () => {}) {
+  const {readInstalledSave} = await import('./app.js');
+  const r = await readInstalledSave(progress, {skipCrc: cartSave(c)?.crc ?? null});
+  if (!r.bytes) return c;
+  try { return (await setCartSave(c.id, r.bytes, `songs from ${r.fm1.replace(/^The /, 'the ')} ${new Date().toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.sav`)) ?? c; }
+  catch { return c; }   /* LSDj hasn't set its save up: no songs to keep */
+}
+/* Install's cartridge swap (install-ui.js), before an LSDj whose cartridge has songs is installed: the songs on the
+   FM-1 go back into the cartridge it has, as a real cartridge keeps its save when it's pulled out (an LSDj not kept
+   here: as a backup, backups.js). newId: the cartridge going in; the FM-1 has that very one: its songs are the newer
+   ones, kept with it, and nothing is sent after, unless fresh: its .sav was just chosen in Install, so it goes on and
+   the FM-1's songs are kept as a backup. -> {send: whether the new cartridge's songs go on after}. Throws if
+   the FM-1 has songs that couldn't be read (nothing is installed then); an FM-1 that can't tell which LSDj it has
+   and has no songs to read (a first install) goes on. */
+export async function keepSongsBeforeSwap(newId, log = () => {}, {fresh = false} = {}) {
+  let r = null;
+  try { r = await fm1Cartridge(); } catch (e) { log(`Couldn't tell which LSDj the FM-1 has (${e.message}).`); }
+  if (r?.cart && !(fresh && r.cart.id === newId)) {
+    const c = await keepFm1Songs(r.cart).catch(e => { throw Error(`the songs on ${r.fm1} couldn't be read to keep them with ${cartName(r.cart)} (${e.message})`); });
+    log(cartSave(c) ? `${r.fm1}'s songs are kept with ${cartName(c)}.` : `${r.fm1} has no songs to keep.`);
+    return {send: c.id !== newId};
+  }
+  const {readInstalledSave} = await import('./app.js');
+  let s;
+  try { s = await readInstalledSave(); }
+  catch (e) {
+    if (r) throw Error(`the songs on ${r.fm1} couldn't be read to back them up (${e.message})`);
+    log(`No songs read from the FM-1 (${e.message}): a first install has none.`);
+    return {send: true};
+  }
+  const at = Date.now(), name = `${s.fm1} · before a cartridge swap · ${new Date(at).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}`;
+  await addToLibrary('backup', name, s.bytes, {fm1: s.fm1, at, title: '', crc: s.crc});
+  await prune(s.fm1);
+  log(r?.cart ? `${s.fm1}'s songs were kept as a backup (${name}): the .sav you chose goes on instead.` : `${s.fm1}'s LSDj isn't kept here, so its songs were kept as a backup (${name}).`);
+  return {send: true};
 }
 /* which cartridge the FM-1 in use has -> {fm1, cart, kits} (cart null: one not kept here). Throws if it can't tell */
 export async function fm1Cartridge() {
@@ -158,6 +198,7 @@ function card(c, byId) {
       crate ? el('span', {className: 'badge', textContent: `in the crate ×${crate}`}) : null),
     el('div', {className: 'hint'}, facts, status),
     kitList(c),
+    songsLine(c),
     el('div', {className: 'row'},
       btn('Install…', () => { document.dispatchEvent(new CustomEvent('install-this-cart', {detail: {id: c.id}})); location.hash = '#install'; },
         {className: 'primary', title: 'Open it in Install, with the kits chosen last time'}),
@@ -166,6 +207,33 @@ function card(c, byId) {
       btn('Rename', rename),
       btn('Download .gb', () => download(c.bytes, fileName(c))),
       btn('Forget', forget, {disabled: !!crate, title: crate ? 'A DJ crate card plays it: remove the card first' : 'Remove it from this browser'})));
+}
+/* the cartridge's songs (its .sav): what they are, add or replace, download, remove */
+function songsLine(c) {
+  const s = cartSave(c);
+  let what = 'none kept with it: Install leaves the FM-1\'s songs as they are';
+  if (s) {
+    let names = [];
+    try { names = songsOf(parseSav(s.bytes)).map(x => nameText(x.nameBytes).trim() || '(unnamed)'); } catch { /* shown by name only */ }
+    what = `${s.name}${names.length ? ` · ${plural(names.length, 'song')}: ${names.slice(0, 6).join(', ')}${names.length > 6 ? ', …' : ''}` : ''}` +
+      ` · kept ${new Date(s.at).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}`;
+  }
+  const pick = () => {
+    const input = el('input', {type: 'file', accept: '.sav', hidden: true});
+    input.onchange = () => guard(async () => {
+      const f = input.files[0]; if (!f) return;
+      if (s && !confirm(`Replace the songs kept with ${cartName(c)} (${s.name}) with ${f.name}?`)) return;
+      await setCartSave(c.id, new Uint8Array(await f.arrayBuffer()), f.name);
+      say(`${f.name} is kept with ${cartName(c)}: Install puts it on the FM-1 with this LSDj.`, 'ok');
+    });
+    input.click();
+  };
+  return el('div', {className: 'row cart-songs'},
+    el('span', {className: 'hint'}, el('b', {textContent: 'Songs: '}), what), ' ',
+    btn(s ? 'Replace .sav…' : 'Add .sav…', pick, {title: 'The songs that go on the FM-1 with this LSDj, like a cartridge\'s save'}),
+    s ? btn('Download .sav', () => download(s.bytes, s.name.replace(/(\.sav)?$/i, '.sav'))) : null,
+    s ? btn('Remove', async () => { if (confirm(`Remove the songs kept with ${cartName(c)} (${s.name})? Download them first to keep them.`)) await clearCartSave(c.id); },
+      {title: 'Install then leaves the FM-1\'s songs as they are'}) : null);
 }
 async function draw() {
   const box = root?.querySelector('#carts-list');
@@ -201,14 +269,23 @@ async function drawStorage() {
 }
 /* LSDj (.gb, .gbc) and .kit files added here: each checked, the rest still added if one fails */
 async function addFiles(fs) {
-  const ok = [], bad = [];
+  const ok = [], bad = [], {pairs, loose} = pairSaves(fs);
+  for (const f of loose) bad.push(`${f.name}: choose it together with its LSDj .gb, or use Add .sav… on a cartridge.`);
   for (const f of fs) {
+    if (/\.sav$/i.test(f.name)) continue;
     const bytes = new Uint8Array(await f.arrayBuffer());
     try {
       if (/\.kit$/i.test(f.name) || (bytes.length === BANK && isKitBank(bytes))) {
         if (!isKitBank(bytes)) throw Error(`${f.name} isn't an LSDj .kit file.`);
         await addToLibrary('kit', f.name, bytes.subarray(0, BANK));
-      } else { checkRomFile(bytes, f.name); await addCartridge(bytes, f.name, {from: 'file'}); }
+      } else {
+        checkRomFile(bytes, f.name);
+        const s = pairs.get(f), c = await addCartridge(bytes, f.name, {from: 'file'});
+        if (s) {
+          try { await setCartSave(c.id, new Uint8Array(await s.arrayBuffer()), s.name); ok.push(`${f.name} with ${s.name}`); continue; }
+          catch (e) { bad.push(e.message); }
+        }
+      }
       ok.push(f.name);
     } catch (e) { bad.push(e.message); }
   }
@@ -216,17 +293,17 @@ async function addFiles(fs) {
 }
 export function mountCarts(box) {
   root = box;
-  const input = el('input', {type: 'file', accept: '.gb,.gbc,.kit', multiple: true, hidden: true});
+  const input = el('input', {type: 'file', accept: '.gb,.gbc,.kit,.sav', multiple: true, hidden: true});
   input.onchange = () => { const x = [...input.files]; input.value = ''; if (x.length) guard(() => addFiles(x)); };
   const read = btn('Read the LSDj on my FM-1', async () => {
-    say('Reading the LSDj installed on the FM-1 (nothing is written to it)…');
-    const c = await readAndKeep((n, t) => say(`Reading the LSDj on the FM-1: ${Math.round(100 * n / t)} %. Nothing is written to it.`));
-    say(`Kept ${cartName(c)}. Kits left out when it was installed aren't in it: only your original file has them.`, 'ok');
+    say('Reading the LSDj and songs on the FM-1 (nothing is written to it)…');
+    const c = await readAndKeep((n, t) => say(`Reading the LSDj and songs on the FM-1: ${Math.round(100 * n / t)} %. Nothing is written to it.`));
+    say(`Kept ${cartName(c)}${cartSave(c) ? ' with its songs' : ''}. Kits left out when it was installed aren't in it: only your original file has them.`, 'ok');
     void draw();
   });
   box.replaceChildren(
-    el('p', {className: 'hint', textContent: 'Your LSDj files, kept in this browser on this computer only (never uploaded). Install, Songs & kits, Sets and the DJ crate all choose from these. Each remembers which kits Install puts on the FM-1.'}),
-    el('div', {className: 'row'}, btn('Add LSDj or .kit files…', () => input.click(), {className: 'primary'}), input, read),
+    el('p', {className: 'hint', textContent: 'Your LSDj files, kept in this browser on this computer only (never uploaded). Install, Songs & kits, Sets and the DJ crate all choose from these. Each remembers which kits Install puts on the FM-1, and can keep its songs (a .sav) like a real cartridge: Install puts them on with it, and the FM-1\'s songs go back into the cartridge it had.'}),
+    el('div', {className: 'row'}, btn('Add LSDj, .sav or .kit files…', () => input.click(), {className: 'primary', title: 'A .gb and its .sav chosen together are kept as one cartridge'}), input, read),
     el('p', {id: 'carts-fm1', className: 'row'}),
     el('p', {id: 'carts-status', className: 'hint', role: 'status'}),
     el('p', {id: 'carts-storage', className: 'warn', hidden: true}),

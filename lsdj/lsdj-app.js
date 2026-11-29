@@ -6,7 +6,8 @@ import {kitButtons, emptySlotTools} from './kits-ui.js';
 import {usageByBank, currentUsage, kitLabel} from './songs-ui.js';
 import {kitSlots, putKit} from './lsdj-kit.js';
 import {romFit} from './lsdj-usage.js';
-import {cartridges, cartName, addCartridge, saveKitChoice, installCart, rememberInstallCart, notePrint, dataCrcOf} from './cartridges.js';
+import {cartridges, cartName, addCartridge, saveKitChoice, installCart, rememberInstallCart, notePrint, dataCrcOf,
+  cartSave, setCartSave, pairSaves} from './cartridges.js';
 import {cartPicker, mountCarts} from './carts-ui.js';
 import {mountStudio} from './studio-ui.js';
 
@@ -21,6 +22,8 @@ let romName = '', romInfo = null, romChanged = false, romUrl = null;
 /* the cartridge (cartridges.js) Install's LSDj is: its kit ticks are kept with it, and Install opens it again next
    time. null: not kept (a set made in Sets) */
 let cartId = null;
+/* the cartridge whose .sav was chosen in Install this time: it goes on even over the same LSDj's songs on the FM-1 */
+let freshSav = null;
 const saveTicks = () => { if (cartId && rom) void saveKitChoice(cartId, selected()); };
 const selected = () => [...$('rom-kits').querySelectorAll('input:checked')].map(el => Number(el.value));
 
@@ -73,7 +76,8 @@ function replaceRom(next, message) {
   /* kept as a cartridge of its own, linked to the one it came from (Cartridges cleans up the in-between copies) */
   const parent = cartId, base = romName.replace(/(\.gbc?)?$/i, '').replace(/ · kits changed .*$/, '');
   const when = new Date().toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
-  addCartridge(next, `${base} · kits changed ${when}.gb`, {from: 'edited', parent}).then(c => {
+  cartridges().then(list => cartSave(list.find(x => x.id === parent))).catch(() => null)
+    .then(sav => addCartridge(next, `${base} · kits changed ${when}.gb`, {from: 'edited', parent, sav})).then(c => {   /* (its songs go with it) */
     if (rom !== next) return;
     cartId = c.id; romName = c.name; rememberInstallCart(c.id); saveTicks();
   }).catch(e => say(`${message} It couldn't be kept in Cartridges (${e.message}): download it below to keep it.`, 'warn'));
@@ -156,9 +160,10 @@ function updateControls() {
 }
 document.addEventListener('firmware-install-state', updateControls);
 /* cart: a cartridge chosen (its entry: ticks from it); keep: false for an LSDj not to keep (a set made in Sets) */
-async function chooseRom(file, device = false, {cart = null, keep = true, readCrc = null} = {}) {
+/* sav: songs to keep with the cartridge ({bytes, name}, or a function giving them, once read) */
+async function chooseRom(file, device = false, {cart = null, keep = true, readCrc = null, sav = null} = {}) {
   const seq = ++generation;
-  fromDevice = device; cartId = null;
+  fromDevice = device; cartId = null; freshSav = null;
   rom = template = metadata = null; romChanged = false; romInfo = null;
   loading = !!file;
   const legend = document.createElement('legend');
@@ -192,6 +197,14 @@ async function chooseRom(file, device = false, {cart = null, keep = true, readCr
     if (seq !== generation) return;
     if (c) { cartId = c.id; rememberInstallCart(c.id); }
     if (c && readCrc != null) void notePrint(c.id, readCrc(), listKits(bytes).map(k => k.bank));   /* (what that FM-1 has) */
+    let savNote = '';
+    const sv = typeof sav === 'function' ? sav() : sav;
+    if (c && sv?.bytes) { try { c = (await setCartSave(c.id, sv.bytes, sv.name)) ?? c; if (!device) freshSav = c.id; } catch (e) { savNote = `Its songs weren't kept: ${e.message}. `; } }
+    else if (c && sv?.error) savNote = `Its songs weren't read (${sv.error}). `;
+    if (seq !== generation) return;
+    const songs = cartSave(c);
+    savNote += songs ? `Its songs (${songs.name}) go on the FM-1 with it, like a cartridge's save; the songs the FM-1 has now are kept with the cartridge it has first. ` :
+      c ? 'No songs are kept with it, so the FM-1 keeps the songs it has. To bring its songs along, choose its .sav together with the .gb. ' : '';
     const saved = c?.kits ? new Set(c.kits) : null;
     rom = bytes; versions = catalog; ({template, metadata} = loaded); romName = c ? cartName(c) : file.name; romInfo = info;
     say(`${romName} (${info.title}): ${info.tested ? 'a tested LSDj build' :
@@ -202,7 +215,7 @@ async function chooseRom(file, device = false, {cart = null, keep = true, readCr
       (device ? 'All installed kits are ticked; untick any you can do without. ' : '') +
       (!info.globalChecksumValid ? 'Its checksum is out of date; the firmware gets a corrected one. ' : '') +
       (saved ? 'The kits ticked are the ones you chose last time. ' : '') +
-      (!info.tested && !info.sameProgram ? "The FM-1 hasn't been tried with this LSDj: it may not start or sound right. " : ''),
+      (!info.tested && !info.sameProgram ? "The FM-1 hasn't been tried with this LSDj: it may not start or sound right. " : '') + savNote,
       info.cursorProfile && (info.tested || info.sameProgram) ? 'ok' : 'warn');
     renderKits(saved ? b => saved.has(b) : undefined);
     updatePlan(); announceRom();
@@ -217,9 +230,23 @@ async function chooseRom(file, device = false, {cart = null, keep = true, readCr
     if (seq === generation) { loading = false; updateControls(); }
   }
 }
-$('rom').onchange = e => {
+/* a .gb, with its .sav chosen with it (kept together as a cartridge); a .sav alone: the songs of the LSDj chosen here */
+$('rom').onchange = async e => {
   if (busy || installing() || reading) return;
-  return chooseRom(e.target.files[0]);
+  const files = [...e.target.files], {pairs, loose} = pairSaves(files), gb = files.find(f => !/\.sav$/i.test(f.name));
+  if (!gb) {
+    $('rom').value = '';
+    if (!loose.length) return;
+    if (!cartId || !rom) return say('Choose your LSDj .gb together with its .sav (select both), or choose the LSDj first and then its .sav.', 'bad');
+    try {
+      const c = await setCartSave(cartId, new Uint8Array(await loose[0].arrayBuffer()), loose[0].name);
+      freshSav = cartId;
+      say(`${loose[0].name} is kept with ${cartName(c)}: its songs go on the FM-1 with it.`, 'ok');
+    } catch (err) { say(err.message, 'bad'); }
+    return;
+  }
+  const s = pairs.get(gb);
+  return chooseRom(gb, false, {sav: s ? {bytes: new Uint8Array(await s.arrayBuffer()), name: s.name} : null});
 };
 /* Studio › Build › a made cartridge's Install on the FM-1… (studio-ui.js): its LSDj, as if chosen here (all its kits ticked) */
 document.addEventListener('install-this-rom', e => {
@@ -274,17 +301,22 @@ $('rom-device').onclick = async () => {
   $('rom').value = '';
   setPreparingFirmware(true);
   try {
-    let crc = null;
+    let crc = null, songs = null;
     await chooseRom({name: 'Installed LSDj', size: 0, arrayBuffer: async () => {
-      const {readInstalledCartridge} = await import('./app.js');
+      const {readInstalledCartridge, readInstalledSave} = await import('./app.js');
       const slot = await readInstalledCartridge((n, total) => {
         progress.max = total; progress.value = n;
         say(`Reading installed LSDj: ${n.toLocaleString()} / ${total.toLocaleString()} bytes. No device writes.`);
       }, signal);
       if (signal.aborted) throw Error('Cartridge read cancelled.');
       crc = new DataView(slot.buffer, slot.byteOffset).getUint32(16, true) >>> 0;
+      /* its songs too: a cartridge keeps its own */
+      say('Reading the songs on the FM-1. No device writes.');
+      try { const r = await readInstalledSave((n, total) => { progress.max = total; progress.value = n; });
+        songs = {bytes: r.bytes, name: `songs from ${r.fm1.replace(/^The /, 'the ')} ${new Date().toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.sav`}; }
+      catch (err) { songs = {error: err.message}; }
       return romFromSlot(slot).buffer;
-    }}, true, {readCrc: () => crc});
+    }}, true, {readCrc: () => crc, sav: () => songs});
   } finally {
     reading = null; progress.hidden = true;
     setPreparingFirmware(false); updateControls();
@@ -301,10 +333,11 @@ $('rom-build').onclick = async () => {
       {versions, experimental: $('rom-experimental').checked});
     if (seq !== generation) return;
     const name = `lsdj-burrito-${metadata?.release || result.product}-experimental.fwsc`;
-    selectFirmware(result.bytes, name, true, result.slot, result.build);
-    /* what an FM-1 with this installed reports (Cartridges: which cartridge each FM-1 has) */
-    if (cartId) { const id = cartId; void (result.slot ? Promise.resolve(new DataView(result.slot.buffer, result.slot.byteOffset).getUint32(16, true) >>> 0)
-      : dataCrcOf(rom, keep)).then(crc => notePrint(id, crc, keep)).catch(() => {}); }
+    /* what an FM-1 with this installed reports (Cartridges: which cartridge each FM-1 has; Install: its songs go to it) */
+    const dataCrc = result.slot ? Promise.resolve(new DataView(result.slot.buffer, result.slot.byteOffset).getUint32(16, true) >>> 0)
+      : dataCrcOf(rom, keep).catch(() => null);
+    selectFirmware(result.bytes, name, true, result.slot, result.build, cartId ? {id: cartId, dataCrc, fresh: freshSav === cartId} : null);
+    if (cartId) { const id = cartId; void dataCrc.then(crc => crc != null && notePrint(id, crc, keep)).catch(() => {}); }
     downloadUrl = URL.createObjectURL(new Blob([result.bytes], {type: 'application/octet-stream'}));
     $('rom-download').href = downloadUrl; $('rom-download').download = name; $('rom-download').hidden = false;
     $('rom-actions').hidden = false;

@@ -73,11 +73,24 @@ export async function runCartsTabUiTests() {
     assert(/the ones you chose last time/.test($('rom-info').textContent), `said: ${$('rom-info').textContent}`);
     assert(localStorage.getItem('burrito-install-cart') === base.id, "Install's cartridge remembered");
 
+    /* its .sav chosen with it in Install (both at once): kept with the cartridge (a virtual cartridge's save), said */
+    const sav = new Uint8Array(0x20000); sav[0x813e] = 0x6a; sav[0x813f] = 0x6b;
+    const t2 = new DataTransfer(); t2.items.add(new File([synthetic([40, 41])], 'base.gb')); t2.items.add(new File([sav], 'base.sav')); $('rom').files = t2.files;
+    await $('rom').onchange({target: $('rom')});
+    await until(async () => (await cartridges()).find(c => c.id === base.id)?.sav?.name === 'base.sav', 'the .sav kept with it');
+    await until(() => /Its songs \(base\.sav\) go on the FM-1 with it/.test($('rom-info').textContent), `songs said: ${$('rom-info').textContent}`);
+    /* a .sav alone: the songs of the LSDj chosen there */
+    const t3 = new DataTransfer(); t3.items.add(new File([sav], 'later.sav')); $('rom').files = t3.files;
+    await $('rom').onchange({target: $('rom')});
+    await until(async () => (await cartridges()).find(c => c.id === base.id)?.sav?.name === 'later.sav', 'a lone .sav kept with Install\'s LSDj');
+    assert(/later\.sav is kept with base\.gb/.test($('rom-info').textContent), `said: ${$('rom-info').textContent}`);
+
     /* a name of its own */
     await renameCartridge(base.id, 'My live LSDj');
     location.hash = '#carts';
     await until(() => cardOf('My live LSDj'), 'renamed');
     assert(cardOf('My live LSDj').querySelector('.badge')?.textContent === "Install's", "marked as Install's");
+    assert(/Songs: later\.sav/.test(cardOf('My live LSDj').querySelector('.cart-songs')?.textContent), 'its songs on its card');
 
     /* two kit edits in Install: two linked copies; the first one is in between and cleaned up */
     const kit = new Uint8Array(BANK).fill(7); kit[0] = 0x60; kit[1] = 0x40;
@@ -91,6 +104,7 @@ export async function runCartsTabUiTests() {
     const first = edits.find(c => c.parent === base.id), second = edits.find(c => c.parent === first?.id);
     assert(first && second, 'each edit linked to the one it came from');
     assert(localStorage.getItem('burrito-install-cart') === second.id, 'Install now opens the newest edit');
+    assert(first.sav?.name === 'later.sav' && second.sav?.name === 'later.sav', 'a kit edit keeps the songs of the cartridge it came from');
     location.hash = '#carts';
     const clean = await until(() => button($('carts'), 'Clean up 1 copy'), 'the clean-up offered');
     clean.click();
@@ -114,7 +128,11 @@ export async function runCartsTabUiTests() {
     const said = [], {keepBeforeInstall} = await import('../lsdj/carts-ui.js');
     assert(await keepBeforeInstall(t => said.push(t)) === true, 'no FM-1: the install isn\'t stopped');
     assert(/Couldn't tell which LSDj the FM-1 has/.test(said.join(' ')), `said: ${said}`);
-    return 'PASS Cartridges tab: added and listed (a bad file said), Install… opens it, kit ticks kept and restored from the picker, renamed, kit edits linked and the in-between copy cleaned up, a crate card protects it, Songs & kits picks it';
+    /* the cartridge swap with no FM-1 answering (a first install): the songs go on after, nothing to keep */
+    const {keepSongsBeforeSwap} = await import('../lsdj/carts-ui.js'), said2 = [];
+    assert((await keepSongsBeforeSwap(base.id, t => said2.push(t))).send === true, 'a first install: its songs go on');
+    assert(/a first install has none/.test(said2.join(' ')), `said: ${said2}`);
+    return 'PASS Cartridges tab: added and listed (a bad file said), Install… opens it, kit ticks kept and restored from the picker, renamed, kit edits linked and the in-between copy cleaned up, a crate card protects it, Songs & kits picks it, a .sav kept with it (chosen with its .gb or alone) and with its kit edits, the swap with no FM-1 goes on';
   } finally {
     window.confirm = confirmWas;
     await clearLibrary();

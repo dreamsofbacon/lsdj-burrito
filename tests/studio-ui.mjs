@@ -157,6 +157,22 @@ export async function runStudioUiTests() {
   await until(() => /2 ticked/.test(box.querySelector('.studio-selbar')?.textContent ?? ''), 'two ticked');
   [...box.querySelector('.studio-selbar').querySelectorAll('button')].find(b => b.textContent === 'New cartridge').click();
   await until(() => cards().length === 3 && names(cards()[2]) === 'ALPHASNG,BRAVOSNG', () => `both into card 3: ${cards().map(names)}`);
+  assert(cards()[2].querySelector('.cm-cartname').value === 'SET 2', `a new card named after its songs' save: ${cards()[2].querySelector('.cm-cartname').value}`);
+  assert(cards()[1].querySelector('.cm-cartname').value === '', 'an empty new card: no name');
+
+  /* Random colours: asked first (Cancel: none changed), then each card a colour of its own */
+  const colours = () => studioState().carts.map(c => c.label.color).join();
+  const was = colours(), confirmWas = window.confirm;
+  try {
+    window.confirm = () => false; buttons('Random colours')[0].click();
+    await new Promise(r => setTimeout(r, 100));
+    assert(colours() === was, 'Cancel: the colours unchanged');
+    window.confirm = () => true; buttons('Random colours')[0].click();
+    await until(() => colours() !== was, 'random colours given');
+  } finally { window.confirm = confirmWas; }
+  const cs = studioState().carts.map(c => c.label.color);
+  assert(cs.every(c => /^#[0-9a-f]{6}$/.test(c)) && new Set(cs).size === cs.length, `each card its own colour: ${cs}`);
+  assert(/Gave 3 cartridges random colours/.test(status()), `said: ${status()}`);
   cards()[1].querySelector('.studio-x').click();
   await until(() => cards().length === 2, 'the empty card removed');
 
@@ -197,12 +213,13 @@ export async function runStudioUiTests() {
   await until(() => box.querySelector('.studio-many')?.textContent === 'makes 2 cartridges', () => `one card of 40 makes two: ${box.querySelector('.studio-many')?.textContent}`);
   const big = studioState().carts.find(c => c.songIds.length === 40);
   assert(big, 'one card holds all 40');
+  assert(/^FRIDAY( \d+)?$/.test(big.name), `songs from a .sav and .lsdsng files: named after the .sav: ${big.name}`);
   buttons('Start a new card')[0].click();
   await until(() => studioState().carts.filter(c => c.songIds.length).map(c => c.songIds.length).join() === '32,8', () => `split into 32 + 8: ${studioState().carts.map(c => c.songIds.length)}`);
   assert(!box.querySelector('.studio-many'), 'no card makes several now');
   await clearLibrary();
   try { localStorage.removeItem('studio-full'); } catch {}
-  return 'PASS studio: LSDj versions and songs dropped (a stray file skipped), sorted into a card named after its save, a song dragged into another card, moved out and back with its menu, reordered, two ticked and moved at once, an empty card removed, a missing kit left silent, the full-card choice kept, both made (Install asks in the card), added to the DJ crate; 40 songs in one card make two cartridges, or split 32 + 8 into two cards';
+  return 'PASS studio: LSDj versions and songs dropped (a stray file skipped), sorted into a card named after its save, a song dragged into another card, moved out and back with its menu, reordered, two ticked and moved at once (the card named after their save), random colours (asked first), an empty card removed, a missing kit left silent, the full-card choice kept, both made (Install asks in the card), added to the DJ crate; 40 songs in one card make two cartridges, or split 32 + 8 into two cards';
 }
 
 export async function runStudioFullSaveTests() {

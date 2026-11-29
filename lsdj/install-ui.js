@@ -12,7 +12,10 @@ const log = (text) => { const el = $('fw-log'); el.textContent += `${new Date().
 let pkg = null, fileName = '', busy = false, wake = null;
 let selection = 0, generated = false, preparing = false;
 let firmwareBytes = null;
-let swapSlot = null, swapBuild = null;   /* a prepared firmware's LSDj slot and build ID: the fast swap when the FM-1 runs this very build */
+let swapSlot = null, swapBuild = null;
+/* the cartridge (cartridges.js) the prepared firmware's LSDj is: {id, dataCrc, fresh: its .sav just chosen} (lsdj-app.js). Its songs, if it keeps
+   any, go on after the install, the FM-1's going back into the cartridge it had first (a cartridge swap) */
+let cartRef = null;   /* a prepared firmware's LSDj slot and build ID: the fast swap when the FM-1 runs this very build */
 export const getFirmwareSelection = () => pkg && !preparing ? {name: fileName, product: pkg.product} : null;
 export function usbMidiUnavailable() {
   if (!globalThis.isSecureContext) return 'USB MIDI requires HTTPS or localhost.';
@@ -50,7 +53,7 @@ let fm1Hooks = null;
 export function setInstallFm1s(h) { fm1Hooks = h; }
 
 function clearFirmware() {
-  ++selection; pkg = null; generated = false; firmwareBytes = null; fileName = ''; swapSlot = null; swapBuild = null;
+  ++selection; pkg = null; generated = false; firmwareBytes = null; fileName = ''; swapSlot = null; swapBuild = null; cartRef = null;
   $('fw-install').disabled = true; $('fw-info').textContent = '';
   $('fw-progress').hidden = true;
   updateControls();
@@ -65,11 +68,11 @@ export function setPreparingFirmware(value) {
   preparing = value;
   updateControls();
 }
-export function selectFirmware(bytes, name, fromRom = false, slot = null, build = null) {
+export function selectFirmware(bytes, name, fromRom = false, slot = null, build = null, cart = null) {
   if (busy) throw new InstallError('An installation is already running.');
   const checked = checkPackage(bytes);
   clearFirmware();
-  pkg = checked; fileName = name; generated = fromRom; firmwareBytes = bytes.slice(); swapSlot = slot?.slice() ?? null; swapBuild = build;
+  pkg = checked; fileName = name; generated = fromRom; firmwareBytes = bytes.slice(); swapSlot = slot?.slice() ?? null; swapBuild = build; cartRef = cart;
   $('fw-file').value = '';
   $('fw-info').textContent = `Firmware: ${name} (${pkg.product}), checks passed.`;
   $('fw-info').className = 'hint';
@@ -126,7 +129,18 @@ $('fw-install').onclick = async () => {
   }
   /* the LSDj the FM-1 has now: kept in Cartridges first if it isn't (its kits may exist nowhere else) */
   if (!(await (await import('./carts-ui.js')).keepBeforeInstall(log))) return say('Nothing was installed: the copy of the FM-1\'s LSDj could not be read. Try again, or install without a copy.', 'bad');
-  if (!confirm(`Install ${pkg.product} on ${which}?\n\nBack up songs first. Keep stable power, the USB cable in and this tab open until it says done. An interrupted write can leave the device unable to boot; recovery is not guaranteed. Proceed?`)) return;
+  /* the cartridge's songs, if it keeps any (Cartridges): a cartridge swap */
+  const carts = await import('./cartridges.js');
+  const ref = cartRef, cart = ref && (await carts.cartridges()).find(x => x.id === ref.id), songs = carts.cartSave(cart);
+  const swapText = songs ? `\n\nSongs: ${carts.cartName(cart)}'s songs (${songs.name}) go on after the install, as when you swap cartridges. The songs on ${which} now are kept first, with the cartridge it has (or as a backup).` : '';
+  if (!confirm(`Install ${pkg.product} on ${which}?${swapText}\n\nBack up songs first. Keep stable power, the USB cable in and this tab open until it says done. An interrupted write can leave the device unable to boot; recovery is not guaranteed. Proceed?`)) return;
+  let sendSongs = false, afterInstall = null;
+  if (songs) {
+    say(`Keeping the songs on ${which} first…`);
+    try { sendSongs = (await (await import('./carts-ui.js')).keepSongsBeforeSwap(cart.id, log, {fresh: !!ref.fresh})).send; }
+    catch (e) { log(`Stopped: ${e.message}.`); return say(`Nothing was installed: ${e.message}.`, 'bad'); }
+    if (!sendSongs) log(`${which} has ${carts.cartName(cart)} already: it keeps the songs it has (now kept with it too).`);
+  }
   busy = true; updateControls();
   document.dispatchEvent(new Event('firmware-install-state'));
   const bar = $('fw-progress'); bar.hidden = false; bar.value = 0; bar.max = 1;
@@ -156,8 +170,24 @@ $('fw-install').onclick = async () => {
     const id = chosen ? (await installOn(access, pkg, {...options, target, avoid: fm1Hooks.otherPorts(chosen)})).id
       : await install(access, pkg, options);
     bar.value = bar.max;
-    say(swapped ? `Done: LSDj changed, ${which} runs ${id}.` : `Installed: ${which} now runs ${id}.`, 'ok');
+    const done = swapped ? `Done: LSDj changed, ${which} runs ${id}.` : `Installed: ${which} now runs ${id}.`;
+    say(done, 'ok');
     document.dispatchEvent(new CustomEvent('firmware-installed', {detail: {id}}));   /* songs-ui.js: a set's songs follow */
+    if (sendSongs) afterInstall = async () => {
+      const title = carts.cartName(cart);
+      say(`${done} Waiting for it to start, then putting ${title}'s songs on…`, 'hint');
+      log(`Waiting for ${which} to start, then sending ${title}'s songs (${songs.name}).`);
+      try {
+        const {sendSongsAfterInstall} = await import('./app.js');
+        await sendSongsAfterInstall({bytes: songs.bytes, name: songs.name, title},
+          {key: chosen, dataCrc: await ref?.dataCrc, progress: (b, t) => { bar.max = t; bar.value = b; }});
+        log(`Sent ${title}'s songs (${songs.name}).`);
+        say(`${done} ${title}'s songs (${songs.name}) are on it.`, 'ok');
+      } catch (e) {
+        log(`${title}'s songs weren't sent: ${e.message}.`);
+        say(`${done} But ${title}'s songs weren't sent: ${e.message}. Send them from Cartridges (Download .sav) or Songs & kits.`, 'warn');
+      }
+    };
   } catch (err) {
     log('Stopped: ' + err.message);
     say(err.message, err.resumable ? 'warn' : 'bad');
@@ -168,5 +198,6 @@ $('fw-install').onclick = async () => {
     try { await wake?.release(); } catch (_) {}
     wake = null;
   }
+  if (afterInstall) await afterInstall();   /* (the install over: the page may use the FM-1 again) */
 };
 updateControls();

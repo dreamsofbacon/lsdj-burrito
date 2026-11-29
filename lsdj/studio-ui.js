@@ -75,6 +75,26 @@ function nudge(c, id, by) {
 const nextName = n => { const m = /^(.*\S)\s+(\d+)$/.exec(n); return m ? `${m[1]} ${+m[2] + 1}` : `${n} 2`; };
 const uniqueName = n => { if (!n) return ''; const taken = new Set(ui.carts.map(c => c.name)); while (taken.has(n)) n = nextName(n); return n; };
 const nameFromFile = f => String(f || '').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9 _-]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 24);
+/* a new card's name (Colin, 2026-11-29): from the .sav its songs came from (the one most of them did; songs from
+   .lsdsng / .lsdprj files only: the file most came from), made unique ("FRIDAY", "FRIDAY 2"…). '' for no songs */
+function nameForSongs(ids) {
+  const fromOf = new Map((ui.view?.songs ?? []).map(x => [x.id, x.from])), count = new Map();
+  for (const id of ids) { const f = fromOf.get(id); if (f) count.set(f, (count.get(f) || 0) + 1); }
+  const sav = f => /\.sav$/i.test(f) ? 1 : 0;
+  const best = [...count].sort((a, b) => sav(b[0]) - sav(a[0]) || b[1] - a[1])[0]?.[0];
+  return uniqueName(nameFromFile(best));
+}
+/* a new card holding these songs (ticked, or one song's ⋯ menu), named from their .sav */
+const cardFor = ids => newCart([], null, {name: nameForSongs(ids)}).id;
+/* "Random colours": every card a colour of its own, spread round the colour wheel from a random start (neighbours
+   never alike); pictures kept */
+function randomColors() {
+  const start = Math.random() * 360, hsl = (h, sat, l) => {
+    const k = n => (n + h / 30) % 12, a = sat * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+    return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+  };
+  ui.carts.forEach((c, i) => { c.label.color = hsl((start + i * 137.508) % 360, 0.55 + Math.random() * 0.25, 0.5 + Math.random() * 0.15); });
+}
 /* "Start a new card": a card holding more than one cartridge can keeps the songs that fit (in order, at least one);
    the rest move into a new card right after it, in its colour. True when songs moved. */
 function spill() {
@@ -195,7 +215,7 @@ async function sortLoose(ids = null) {
   const loose = ids ?? ui.view.songs.filter(s => !cartOfSong(s.id)).map(s => s.id);
   if (!loose.length) return 0;
   const plan = await call('autosort', {req: {songIds: loose, choices: ui.choices, baseId: ui.baseId}, capacity});
-  for (const p of plan) newCart(p.songIds, p.lsdjId === ui.baseId ? null : p.lsdjId, {name: uniqueName(nameFromFile(p.from))});
+  for (const p of plan) newCart(p.songIds, p.lsdjId === ui.baseId ? null : p.lsdjId, {name: nameForSongs(p.songIds)});
   ui.made = {}; await refresh();
   return plan.length;
 }
@@ -345,7 +365,7 @@ function moreMenu(s, c) {
   m.onchange = () => {
     const v = m.value; m.value = '';
     if (v === 'kits') return openKits(s.id);
-    if (v) change(() => v === '+' ? moveSongs([s.id], newCart().id) : moveSongs([s.id], v === '-' ? null : v));
+    if (v) change(() => v === '+' ? moveSongs([s.id], cardFor([s.id])) : moveSongs([s.id], v === '-' ? null : v));
   };
   return m;
 }
@@ -399,7 +419,7 @@ function drawSongs(box) {
       new Option('Put them in…', ''), ...ui.carts.map(c => new Option(cartTitle(c), c.id)), new Option('Back to the loose songs', '-'));
     put.setAttribute('aria-label', 'Put the ticked songs in');
     box.append(el('div', {className: 'studio-selbar'}, el('b', {textContent: `${ui.sel.size} ticked`}), put,
-      btn('New cartridge', () => change(() => moveSongs(inOrder(ui.sel), newCart().id))),
+      btn('New cartridge', () => change(() => moveSongs(inOrder(ui.sel), cardFor(inOrder(ui.sel))))),
       btn('Untick all', () => { ui.sel.clear(); draw(); }, {className: 'studio-link'})));
   }
   /* the groups: a save each, all .lsdsng songs together, all projects together (A to Z: a letter each); folded when
@@ -552,6 +572,10 @@ function drawCarts(box) {
   box.append(el('div', {className: 'studio-carts-head'}, el('h3', {textContent: 'Cartridges'}),
     el('span', {className: 'hint', textContent: 'When one is full:'}), group,
     el('span', {className: 'studio-carts-acts'}, btn('New cartridge', () => { newCart(); ui.made = {}; draw(); }),
+      ui.carts.length ? btn('Random colours', () => {
+        if (!confirm(`Give all ${plural(ui.carts.length, 'cartridge')} a random colour? The colours they have now are replaced (their pictures stay).`)) return;
+        randomColors(); draw(); say(`Gave ${plural(ui.carts.length, 'cartridge')} random colours.`, 'ok');
+      }, {title: 'Every cartridge here a different random label colour (asks first)'}) : null,
       loose && v.roms.length ? btn(`Sort the ${loose} loose songs for me`, async () => { const n = await sortLoose(); say(`Sorted into ${plural(n, 'cartridge')}.`, 'ok'); }) : null)));
   if (!ui.carts.length) {
     box.append(el('p', {className: 'hint studio-empty', textContent: v.roms.length ? 'Drag songs here, or press Sort for me. Each cartridge is one LSDj holding only the kits its songs play, and a .sav with those songs.' : 'Add the LSDj versions your songs were made with: then the songs are sorted into cartridges.'}));

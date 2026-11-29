@@ -5,8 +5,9 @@
 // Studio › Build and the crate all choose from these (the cartridge plan, phase 2). Older entries have none of
 // the new fields and read as files.
 import {libraryFiles, addToLibrary, updateLibrary, removeFromLibrary} from './kit-library.js';
-import {checkRomFile, buildSlot, listKits} from './lsdj-rom.js';
+import {checkRomFile, buildSlot, listKits, crc32} from './lsdj-rom.js';
 import {KEY as CRATE_KEY, loadItems} from './crate.js';
+import {SAV_SIZE, savBody, parseSav} from './lsdj-sav.js';
 
 const INSTALL = 'burrito-install-cart';
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -30,9 +31,41 @@ export async function cartridges() {
 /* keeps an LSDj as a cartridge (checked first: the same check everywhere) -> its entry. Already kept (the same
    bytes): that entry, its name and origin unchanged. from: 'file' | 'fm1' | 'edited' | 'set'; parent: the
    cartridge an edit came from; fm1: the FM-1 it was read from */
-export async function addCartridge(bytes, name, {from = 'file', parent = null, fm1 = null} = {}) {
+export async function addCartridge(bytes, name, {from = 'file', parent = null, fm1 = null, sav = null} = {}) {
   checkRomFile(bytes, name);
-  return addToLibrary('rom', name, bytes, {from, ...(parent ? {parent} : {}), ...(fm1 ? {fm1} : {})});
+  const songs = sav ? {sav: savEntry(checkSav(sav.bytes, sav.name), sav.name)} : {};
+  /* (the songs in the same write: a new cartridge is announced whole) */
+  const c = await addToLibrary('rom', name, bytes, {from, ...(parent ? {parent} : {}), ...(fm1 ? {fm1} : {}), ...songs});
+  return sav && c.sav?.crc !== songs.sav.crc ? (await updateLibrary(c.id, songs)) ?? c : c;   /* kept already: its songs replaced */
+}
+const savEntry = (body, name) => ({bytes: body.slice(), name, at: Date.now(), crc: crc32(body) >>> 0});
+
+/* ---- a cartridge's songs (Colin, 2026-11-29: virtual cartridges) ----
+   Like a real cartridge's battery save, a cartridge kept here holds its songs: a .sav chosen with its .gb, read from
+   the FM-1 with its LSDj, or added in Cartridges. Install swaps them as cartridges are swapped (carts-ui.js
+   keepSongsBeforeSwap): the FM-1's songs go back into the cartridge it has, then the new one's songs go on.
+   -> {bytes, name, at, crc} or null */
+export const cartSave = c => c?.sav?.bytes?.length ? c.sav : null;
+/* a .sav checked (LSDj has set it up; the 16-byte footer some emulators add dropped) -> its 128 KiB */
+export function checkSav(bytes, name) {
+  const body = savBody(bytes);
+  if (!(body instanceof Uint8Array) || body.length !== SAV_SIZE) throw Error(`${name} isn't an LSDj .sav: one is 128 KiB.`);
+  try { parseSav(body); } catch (e) { throw Error(`${name} isn't an LSDj .sav (${e.message})`); }
+  return body;
+}
+/* keeps songs with a cartridge (replacing the ones it had) -> the entry, or null if it isn't kept */
+export async function setCartSave(id, bytes, name) {
+  return updateLibrary(id, {sav: savEntry(checkSav(bytes, name), name)});
+}
+export const clearCartSave = id => updateLibrary(id, {sav: null});
+/* LSDj files and .savs chosen together: each .sav with the .gb of the same name, or a lone .sav with a lone .gb
+   -> {pairs: Map(gb file -> sav file), loose: the .savs with no .gb} */
+export function pairSaves(files) {
+  const savs = files.filter(f => /\.sav$/i.test(f.name)), gbs = files.filter(f => /\.gbc?$/i.test(f.name));
+  const base = f => f.name.replace(/\.[^.]*$/, '').toLowerCase(), pairs = new Map(), used = new Set();
+  for (const g of gbs) { const s = savs.find(x => !used.has(x) && base(x) === base(g)); if (s) { pairs.set(g, s); used.add(s); } }
+  if (gbs.length === 1 && savs.length === 1 && !pairs.size) { pairs.set(gbs[0], savs[0]); used.add(savs[0]); }
+  return {pairs, loose: savs.filter(s => !used.has(s))};
 }
 export const renameCartridge = (id, label) => updateLibrary(id, {label: String(label || '').trim().slice(0, 60)});
 /* the kits Install puts on the FM-1 from this cartridge (logical bank numbers) */

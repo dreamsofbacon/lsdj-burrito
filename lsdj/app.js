@@ -1375,6 +1375,45 @@ export async function readInstalledCartridge(progress, signal) {
     controls.forEach((el, i) => el.disabled = disabled[i]);
   }
 }
+/* the songs on the FM-1 in use (a cartridge swap, carts-ui.js) -> {fm1, crc, bytes}; bytes null when its save's CRC
+   is skipCrc (already kept: not read again) */
+export async function readInstalledSave(progress, {skipCrc = null} = {}) {
+  return exclusive(async l => {
+    const info = await l.info(), fm1 = fm1Name(current), crc = Number.isInteger(info.saveCrc) ? info.saveCrc >>> 0 : null;
+    if (skipCrc != null && crc === skipCrc >>> 0) return {fm1, crc, bytes: null};
+    return {fm1, crc, bytes: await l.exportSave(progress)};
+  });
+}
+/* a cartridge's songs onto the FM-1 just installed with its LSDj (install-ui.js, a cartridge swap): once it answers
+   again and reports that LSDj (dataCrc), so they never land on another FM-1 or another LSDj. key: the FM-1 chosen of
+   several. The songs it had were kept first (carts-ui.js keepSongsBeforeSwap). Throws with why if they weren't sent */
+export async function sendSongsAfterInstall({bytes, name, title}, {key = null, dataCrc = null, progress: pr = () => {}} = {}) {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  let info = null, why = '';
+  for (let n = 0; n < 24 && !info; n++) {
+    try {
+      if (key) {
+        let d = devOf(key);
+        if (!d && ports?.access) { await scan(); d = devOf(key); }
+        if (!d) throw new LinkError('the FM-1 is still starting');
+        await switchTo(d);
+      }
+      info = await exclusive(l => l.cartridgeInfo());
+    } catch (e) { why = e.message; await wait(1500); }
+  }
+  if (!info) throw new LinkError(`the FM-1 didn't answer after the install (${why})`);
+  if (dataCrc != null && info.dataCrc >>> 0 !== dataCrc >>> 0) throw new LinkError(`the FM-1 doesn't report ${title}'s LSDj`);
+  for (let n = 0; n < 5; n++) {
+    try {
+      await exclusive(async l => {
+        if (((await l.info()).saveCrc >>> 0) !== (crc32(bytes) >>> 0)) await l.importSave(bytes, pr);
+      });
+      sentSav(bytes, name);
+      return;
+    } catch (e) { why = e.message; await wait(1500); }
+  }
+  throw new LinkError(`sending them failed (${why})`);
+}
 const progress = () => { const p = $('save-progress'); p.hidden = false; p.value = 0; return (n, t) => { p.max = t; p.value = n; }; };
 /* a file to this computer */
 function download(bytes, name, type = 'application/octet-stream') {
