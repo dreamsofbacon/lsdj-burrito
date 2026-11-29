@@ -626,13 +626,16 @@ body.studio-wide main,body.studio-wide .top-in{max-width:1320px}
 .dj-play{font-size:1.4em}
 .dj-play.on{border-color:var(--accent);box-shadow:0 3px 0 #000,0 0 18px color-mix(in srgb,var(--accent) 70%,transparent)}
 .dj-cue{border-color:color-mix(in srgb,var(--accent) 65%,#000)}
-/* the jog wheel: a ridged platter turning once a bar, beat lights round it, the tempo display in its centre */
+/* the jog wheel: a ridged platter turning once a bar, beat lights round it, the tempo display in its centre. 16 ridges,
+   one a row: 90 fine ones (4°) strobed against the screen's 60 frames a second (120 BPM turns it 3° a frame: they
+   crept backwards, stood still at 160, flickered at 80). Turned by its own transform (dj-ui.js animate), on its own
+   layer: the graphics card turns it, nothing is drawn again each frame. */
 .dj-jogwheel{position:relative;justify-self:center;align-self:center;width:min(100cqh,100cqw - 166px);aspect-ratio:1;border-radius:50%;cursor:grab;touch-action:none;outline:none;
   box-shadow:0 0 0 3px #000,0 0 0 5px color-mix(in srgb,var(--card) 70%,#888),0 8px 22px #000b}
 .dj-jogwheel:focus-visible{box-shadow:0 0 0 3px #000,0 0 0 5px var(--accent),0 8px 22px #000b}
 .dj-jogwheel.touched{cursor:grabbing}
-.dj-platter{position:absolute;inset:0;border-radius:50%;transform:rotate(var(--turn,0deg));
-  background:radial-gradient(circle,transparent 0 58%,#0000 58%),repeating-conic-gradient(#2c2c2e 0 2deg,#141415 2deg 4deg)}
+.dj-platter{position:absolute;inset:0;border-radius:50%;will-change:transform;
+  background:repeating-conic-gradient(from -9deg,#2c2c2e 0 18deg,#141415 18deg 22.5deg)}
 .dj-platter::before{content:'';position:absolute;inset:12%;border-radius:50%;background:radial-gradient(circle at 40% 30%,#3a3a3d,#121213 70%);box-shadow:inset 0 2px 6px #fff2,0 0 0 2px #000}
 .dj-jog-mark{position:absolute;left:50%;top:4%;width:10px;height:10%;margin-left:-5px;border-radius:5px;background:var(--accent);box-shadow:0 0 10px var(--accent)}
 .dj-ring{position:absolute;inset:13%;border-radius:50%;pointer-events:none}

@@ -19,6 +19,8 @@ import {buildSav, SONG_SIZE} from '../lsdj/lsdj-sav.js';
 const $ = id => document.getElementById(id);
 const assert = (v, message) => { if (!v) throw Error(message); };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+/* a jog wheel's platter, how far round (degrees: its transform) */
+const turnOfJog = jog => parseFloat(/rotate\(([-\d.]+)deg/.exec(jog.querySelector('.dj-platter').style.transform)?.[1]);
 async function until(check, message, ms = 8000) {
   for (const end = Date.now() + ms; Date.now() < end;) { if (check()) return; await sleep(50); }
   throw Error(typeof message === 'function' ? message() : message);
@@ -343,6 +345,15 @@ export async function runDjUiTests() {
       await watch(5000, 'B at a new tempo');
       B.lsdjBpm = bpm; reseg(perMs);
       await until(() => djState().master.bpm === bpm, `back to ${bpm}`, 3000);
+      /* 3f'. B's jog (its LSDj on its own clock) turns steadily: each LIVE (every 0.4 s, a whole row at a time) is
+         folded in over the next poll, not at once (it had jumped by up to a quarter of a row, 6°, at each one) */
+      { const jogB = els()[1].querySelector('.dj-jogwheel'), degMs = 3.75 * perMs, seen = [];
+        const turnOf = () => turnOfJog(jogB);
+        await sleep(1200);   /* (settled after its tempo changed back) */
+        for (const end = performance.now() + 2500; performance.now() < end;) { await new Promise(r => requestAnimationFrame(r)); seen.push([performance.now(), turnOf()]); }
+        const bad = seen.slice(1).map(([t, a], i) => ({d: ((a - seen[i][1]) % 360 + 540) % 360 - 180, e: (t - seen[i][0]) * degMs}))
+          .filter(({d, e}) => !(d > -0.5 && d < e * 1.3 + 2));
+        assert(seen.length > 30 && !bad.length, `B's jog (its own clock) turns steadily: ${bad.length} of ${seen.length} frames jumped (${bad.slice(0, 4).map(x => `${x.d.toFixed(1)}° for ${x.e.toFixed(1)}°`).join(', ')})`); }
       /* back as before: B on this page's clock, A as it was */
       play(0); await until(() => !deckA.clock?.running, 'A stopped', 2000);
       B.chain = null; B.playing = was.playing;
@@ -454,7 +465,7 @@ export async function runDjUiTests() {
 
     // 4a'''. the jog and beat lights move every frame the screen draws (they stepped on a 50 ms tick, and skipped)
     { const turns = [];
-      for (let i = 0; i < 12; i++) { await new Promise(r => requestAnimationFrame(r)); turns.push(parseFloat(jogA.style.getPropertyValue('--turn'))); }
+      for (let i = 0; i < 12; i++) { await new Promise(r => requestAnimationFrame(r)); turns.push(turnOfJog(jogA)); }
       const moves = turns.slice(1).filter((v, i) => v !== turns[i]).length;
       assert(moves >= 9, `deck A's jog turns every frame: ${moves} of 11 frames moved (${turns.map(v => v.toFixed(1)).join(' ')})`); }
 

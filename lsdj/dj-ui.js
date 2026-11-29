@@ -1182,7 +1182,7 @@ function drawDeck(d) {
   const fm1 = d.kind === 'fm1', fw = firmwareNumber(hooks.devices().find(x => x.key === d.key)?.fw), has98 = fw >= 998;
   u.body.replaceChildren();
   u.box.classList.toggle('empty', !d.key);
-  u.info = null; u.hold = null; u.map = null; u.rowIn = null; u.pitch = null; u.jog = null; u.kills = null; u.beatShown = undefined; u.play = null;
+  u.info = null; u.hold = null; u.map = null; u.rowIn = null; u.pitch = null; u.jog = null; u.platter = null; u.kills = null; u.beatShown = undefined; u.play = null;
   u.bpm = null; u.chain = null;   /* (an emptied deck: tick passes it by; its old jog's lines threw on every frame) */
   if (!d.key) { u.body.append(el('p', {className: 'hint dj-empty', textContent: 'Choose an FM-1 or another MIDI device for this deck.'})); return; }
   const running = !!d.clock?.running;
@@ -1259,7 +1259,7 @@ function drawDeck(d) {
   u.chipsKey = '';
   const jog = el('div', {className: 'dj-jogwheel', tabIndex: 0, role: 'group', ariaLabel: `Deck ${NAMES[d.i]} jog wheel: turn it (or hold an arrow key) to nudge`,
     title: 'Turn to nudge: clockwise faster, anticlockwise slower'},
-    el('div', {className: 'dj-platter'}, el('i', {className: 'dj-jog-mark'})), u.phase, ...u.chRings,
+    u.platter = el('div', {className: 'dj-platter'}, el('i', {className: 'dj-jog-mark'})), u.phase, ...u.chRings,
     el('div', {className: 'dj-jog-centre'}, u.bpm, el('small', {textContent: 'BPM'}), u.pitchTxt, u.gap, u.chain, u.songRow), u.chips);
   jogWheel(d, jog);
   u.jog = jog;
@@ -1653,7 +1653,9 @@ function animate() {
     if (beat !== u.beatShown) {
       u.beatShown = beat; [...u.phase.children].forEach((s, b) => s.classList.toggle('on', b === beat));
     }
-    if (p != null) u.jog.style.setProperty('--turn', `${(p / BAR * 360).toFixed(1)}deg`);   /* once round a bar */
+    /* once round a bar: the platter's own transform (on --turn on the wheel, everything in it was styled again each
+       frame) */
+    if (p != null) u.platter.style.transform = `rotate(${(p / BAR * 360).toFixed(2)}deg)`;
     if (u.chRings?.length) {   /* each channel's phrase step (a write only when it moved) */
       const steps = channelSteps(d.live, t, playBpm(d)), mute = d.live?.mute ?? 0;
       u.chRings.forEach((r, c) => {
@@ -1676,18 +1678,22 @@ function deckPos(d, t) {
   const ph = d.clock?.phase(t) ?? null;
   if (ph != null) return ((ph % BAR) + BAR) % BAR;
   if (d.ownRow == null || !d.live?.bpm) return null;
-  const rows = d.ownRow + (t - d.ownAt) * d.live.bpm * 4 / 60000;
+  const rows = d.ownRow + (t - d.ownAt) * d.live.bpm * 4 / 60000 * (d.ownTrim || 1);
   return ((rows * ROW) % BAR + BAR) % BAR;
 }
-/* each LIVE (pollRound): the estimate pulled half-way to where the FM-1 says it is (the row it reports started up to a
-   poll ago: its middle), so it never jumps a little each poll; a big difference (a cue, a jump): taken at once */
+/* each LIVE (pollRound): the estimate pulled half-way to where the FM-1 says it is (the row it reports: its middle),
+   over the next poll, by running up to 25 % faster or slower until then: it had jumped there at once, by up to a
+   quarter of a row each poll (the jog wheel visibly jerked, sometimes back); a big difference (a cue, a jump): at once */
+const OWN_SLEW_MS = 400;   /* (the poll's interval) */
 function ownAnchor(d) {
   const r = d.clock?.running ? null : fm1Row(d), t = now();
-  if (r == null || !d.live?.bpm) { d.ownRow = null; return; }
-  if (d.ownRow == null) { d.ownRow = r + 0.5; d.ownAt = t; return; }
-  const est = d.ownRow + (t - d.ownAt) * d.live.bpm * 4 / 60000;
-  let err = ((r + 0.5 - est) % 16 + 24) % 16 - 8;   /* (-8 .. 8 rows, round the phrase) */
-  d.ownRow = Math.abs(err) > 3 ? r + 0.5 : est + err / 2; d.ownAt = t;
+  if (r == null || !d.live?.bpm) { d.ownRow = null; d.ownTrim = 1; return; }
+  if (d.ownRow == null) { d.ownRow = r + 0.5; d.ownAt = t; d.ownTrim = 1; return; }
+  const rate = d.live.bpm * 4 / 60000, est = d.ownRow + (t - d.ownAt) * rate * (d.ownTrim || 1);
+  const err = ((r + 0.5 - est) % 16 + 24) % 16 - 8;   /* (-8 .. 8 rows, round the phrase) */
+  if (Math.abs(err) > 3) { d.ownRow = r + 0.5; d.ownAt = t; d.ownTrim = 1; return; }
+  d.ownRow = est; d.ownAt = t;
+  d.ownTrim = Math.min(1.25, Math.max(0.8, 1 + err / 2 / (OWN_SLEW_MS * rate)));
 }
 /* the first playing channel's phrase row, from LIVE (0.9.98), or null */
 function fm1Row(d) {
