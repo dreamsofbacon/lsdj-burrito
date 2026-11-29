@@ -522,14 +522,26 @@ export class Link {
    phrase of its chain it plays, 0..15, and the chain's phrases, 1..16; null before)}; unknown: null */
 const SYNCS = {0: 'off', 1: 'lsdj', 3: 'midi', 5: 'keybd'};
 export function liveDj(e) {
-  if (e.length < 11) return {rows: null, songRows: null, sync: null, live: null, level: null, chainPos: null, chainLen: null, speed: null, rescue: null, stop: null};
+  if (e.length < 11) return {rows: null, songRows: null, sync: null, live: null, level: null, chainPos: null, chainLen: null, speed: null, rescue: null, stop: null, cpu1: null};
   const k = b => b === 0xFF ? null : b;
   return {rows: [...e.slice(0, 4)].map(k), songRows: [...e.slice(4, 8)].map(k), sync: SYNCS[e[8]] ?? null,
           live: e[9] === 0xFF ? null : !!e[9], level: k(e[10]),
           chainPos: e.length >= 19 ? [...e.slice(11, 15)].map(k) : null, chainLen: e.length >= 19 ? [...e.slice(15, 19)].map(k) : null,
           speed: e.length >= 23 ? speedFrom(rd32(e, 19)) : null,
           rescue: e.length >= 33 ? rescueFrom(rd32(e, 23), rd32(e, 27), rd16(e, 31)) : null,
-          stop: e.length >= 42 ? stopFrom(e[33], rd32(e, 34), rd16(e, 38), rd16(e, 40)) : null};
+          stop: e.length >= 42 ? stopFrom(e[33], rd32(e, 34), rd16(e, 38), rd16(e, 40)) : null,
+          cpu1: e.length >= 52 ? cpu1From(rd32(e, 42), rd32(e, 46), rd16(e, 50)) : null};
+}
+
+/* 0.9.98-dev.29, CPU1 kept running (firmware board.c cpu1_live; LIVE's last 10 bytes): LSDj is never moved to CPU0. CPU1
+   stopped -> started again on the same Game Boy state (the song plays on), else the whole FM-1 restarted, else silence.
+   -> {relaunched, reboots (since power-on), why (the last one: 'stalled' no frame for 0.5 s, 'fault', 'no-start',
+   'no-park' for a save, 'kept-out' by the crash guard; null none), silent (LSDj stopped now), before (the last one was
+   before the latest restart), pc (CPU1's last branch then), agoS (seconds since; null: before the restart, or none)} */
+const CPU1_WHY = {1: 'stalled', 2: 'fault', 3: 'no-start', 4: 'no-park', 5: 'kept-out'};
+export function cpu1From(w, pc, ago) {
+  return {relaunched: w & 255, reboots: w >>> 8 & 255, why: CPU1_WHY[w >>> 16 & 7] ?? null, silent: !!(w >>> 19 & 1),
+          before: !!(w >>> 20 & 1), pc: pc >>> 0, agoS: ago === 0xFFFF ? null : ago};
 }
 
 /* 0.9.98-dev.28, why LSDj last stopped (firmware lsdj_stopwhy.h; LIVE after the stall rescue) -> {why: 'quiet' (the MIDI

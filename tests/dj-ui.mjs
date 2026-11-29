@@ -737,6 +737,8 @@ export async function runDjUiTests() {
     // 5. the TX-6: its track 1 button stops deck A; the crossfader sets its channel 1 and 2 volumes
     const mixerSel = document.querySelector('.dj-mixer select[aria-label="Mixer"]');
     choose(mixerSel, 'tx6');
+    assert(/TX-6 \(untested\)/.test(mixerSel.selectedOptions[0].textContent) && /Untested with a real one/.test(document.querySelector('.dj-mixer .dj-untested')?.textContent),
+      'the TX-6 (unconfirmed with a real one) says so, and what to choose if it does nothing');
     choose(document.querySelector('.dj-mixer select[aria-label="Mixer MIDI in"]'), 'tx6-in');
     choose(document.querySelector('.dj-mixer select[aria-label="Mixer MIDI out"]'), 'tx6-out');
     T.play([0xb0, 25, 127]); T.play([0xb0, 25, 0]);

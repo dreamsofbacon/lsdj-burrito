@@ -92,14 +92,23 @@ export async function runDevicesUiTests() {
     await until(() => options().length === 3, `C back: ${options()}`);
     assert(using(A), 'still on A');
 
-    // 4. the one in use pulled: lost; another one plugged in meanwhile is not taken; A back: reconnects to A
-    plug(A, 'disconnected');
-    await until(() => !document.body.classList.contains('connected'), `A lost: ${device()}`);
-    plug(C, 'disconnected'); plug(C, 'connected');
-    await sleep(4500);
-    assert(!document.body.classList.contains('connected'), `not connected to another FM-1: ${device()}`);
+    // 4. the one in use pulled while others are plugged in: the page carries on with the next one (B), never back to
+    //    the connect screen (Colin, 2026-11-28: one FM-1 restarted, the other played on, the page fell back to Connect);
+    //    A back: in the list again, the page stays on B until A is chosen (a lone FM-1 lost: disconnect-ui)
+    { let dropped = false;
+      const mo = new MutationObserver(() => { if (!document.body.classList.contains('connected')) dropped = true; });
+      mo.observe(document.body, {attributes: true, attributeFilter: ['class']});
+      plug(A, 'disconnected');
+      await until(() => using(B), `A lost: carried on with B: ${device()}`);
+      mo.disconnect();
+      assert(!dropped && location.hash !== '#connect', `never back to the connect screen (dropped ${dropped}, ${location.hash})`); }
     plug(A, 'connected');
-    await until(() => using(A), `reconnected to A: ${device()}`);
+    await until(() => options().length === 3, `A back in the list: ${options()}`);
+    await sleep(1500);
+    assert(using(B), `stays on B: ${device()}`);
+    pick(A);
+    await until(() => using(A), `A chosen again: ${device()}`);
+    await sleep(2600);   /* (past Follow's hold after a switch) */
 
     // 5. Follow: B played (its page changes) while A is quiet: the page goes to B
     $('stage-follow').click();

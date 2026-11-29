@@ -147,7 +147,18 @@ function lost(message) {
      at this moment, and what it said it runs */
   othersAtLoss = new Set(devices.filter(d => !sameDev(d, current)).flatMap(d => [d.input.id, d.output.id]));
   lossInfo = current?.info ? {title: current.info.title, firmware: current.info.firmware, saveCrc: current.info.saveCrc} : null;
+  /* another FM-1 still plugged in: the page goes on with it, not back to Connect (Colin, 2026-11-28: one of two FM-1s
+     restarted and the whole page fell back to the connect screen while the other played on). The lost one comes back
+     to the list, and its DJ deck takes it back, by itself. */
+  const next = virtual ? null : devices.find(d => !sameDev(d, current) && d.input.state === 'connected' && d.output.state === 'connected');
+  const gone = current ? `FM-1 ${fm1No(current)}` : 'The FM-1';
   current = null; syncWatchers(); drawDevPick();
+  if (next) {
+    logEvent(`${gone} went away: carrying on with FM-1 ${fm1No(next)}.`);
+    say('device', `${gone} was disconnected: carrying on with FM-1 ${fm1No(next)}. It comes back to the list by itself.`, 'warn');
+    void switchTo(next);
+    return;
+  }
   enable(false); say('device', message, 'warn');
 }
 const UNPLUGGED = 'The FM-1 was disconnected. Plug it in again: the page connects by itself (or press Connect).';
@@ -297,8 +308,27 @@ function noteRescue(d, l) {
   logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) stall rescue: ${last}. Since power-on: ${r.hold} freed by holding CPU1, `
     + `${r.touch} by reading the stuck code, ${r.self} freed on their own, ${r.fail} not freed.`);
 }
+/* 0.9.98-dev.29: CPU1 kept running (link.js cpu1From): each time CPU1 stopped and was started again, the FM-1 restarted
+   itself for it, or LSDj had to stop, once in the Log (a fresh page: what it finds, once) */
+const cpu1Said = new Map();
+const CPU1_CAUSE = {stalled: 'no frame for 0.5 s', fault: 'a CPU1 fault', 'no-start': "it didn't start", 'no-park': "it wouldn't pause for a save", 'kept-out': 'kept out by the crash guard'};
+function noteCpu1(d, l) {
+  const c = l?.cpu1; if (!d || !c) return;
+  const k = portKey(d), was = cpu1Said.get(k);
+  cpu1Said.set(k, c);
+  if (was && was.relaunched === c.relaunched && was.reboots === c.reboots && was.silent === c.silent) return;
+  if (!was && !c.why) return;
+  const who = `FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware})`;
+  const at = `${CPU1_CAUSE[c.why] || 'stopped'}, CPU1 last at 0x${c.pc.toString(16).toUpperCase().padStart(8, '0')}`;
+  const counts = ` Since power-on: ${c.relaunched} started again, ${c.reboots} restarts of the whole FM-1.`;
+  if (c.silent) return logEvent(`${who}: CPU1 can't run (${at}): LSDj stopped, its screen says to turn it off and on.${counts}`);
+  if (was ? c.relaunched > was.relaunched : !c.before && c.relaunched)
+    return logEvent(`${who}: CPU1 stopped (${at}) and was started again: LSDj played on after a short gap.${counts}`);
+  if (was ? c.reboots > was.reboots : c.reboots)
+    return logEvent(`${who}: CPU1 stopped (${at}) and wouldn't start again, so the FM-1 restarted itself (the song as last saved).${counts}`);
+}
 function noteSpeed(d, l) {
-  noteRescue(d, l);
+  noteRescue(d, l); noteCpu1(d, l);
   if (!d || !l?.speed) return;
   const k = portKey(d), at = speedSaid.get(k);
   if (at != null && Date.now() - at < SPEED_EVERY_MS) return;

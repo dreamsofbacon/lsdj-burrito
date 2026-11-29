@@ -156,7 +156,17 @@ assert.equal(resetCause({why: 'hang', p3: 0x40, rst: 0}).kind, 'hang', '0.9.98-d
     assert.deepEqual((await f9.link.live()).stop, {why: 'lsdj', agoMs: 20, gapMs: null, gapMaxMs: null}, 'LSDj itself, no clock');
     const f10 = fake(() => [0, [...head, ...fx(17), 0x03, ...Array(19).fill(0xFF), ...tail, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]]);
     assert.equal((await f10.link.live()).stop, null, 'not stopped since power on');
-    assert.equal((await f8.link.live()).rescue.total, 13, 'the rescue still read'); }
+    assert.equal((await f8.link.live()).rescue.total, 13, 'the rescue still read');
+    /* (0.9.98-dev.29: CPU1 kept running: started again 2, restarted 1, the last a stall, CPU1's last branch, 18 s ago) */
+    assert.equal((await f8.link.live()).cpu1, null, 'dev.28: no CPU1 record');
+    const stop8 = [1, ...le(850), 0xB8, 0x0B, 0xD2, 0x04];
+    const f11 = fake(() => [0, [...head, ...fx(17), 0x03, ...Array(19).fill(0xFF), ...tail, ...stop8, ...le((2 | 1 << 8 | 1 << 16) >>> 0), ...le(0x0200C0DE), 18, 0]]);
+    assert.deepEqual((await f11.link.live()).cpu1, {relaunched: 2, reboots: 1, why: 'stalled', silent: false, before: false, pc: 0x0200C0DE, agoS: 18}, 'LIVE (dev.29): CPU1 started again');
+    assert.deepEqual((await f11.link.live()).stop, {why: 'quiet', agoMs: 850, gapMs: 3000, gapMaxMs: 1234}, 'the stop reason still read');
+    const f12 = fake(() => [0, [...head, ...fx(17), 0x03, ...Array(19).fill(0xFF), ...tail, ...stop8, ...le((3 << 16 | 1 << 19 | 1 << 20 | 1 << 8) >>> 0), ...le(0), 0xFF, 0xFF]]);
+    assert.deepEqual((await f12.link.live()).cpu1, {relaunched: 0, reboots: 1, why: 'no-start', silent: true, before: true, pc: 0, agoS: null}, 'silent: CPU1 never started again');
+    const f13 = fake(() => [0, [...head, ...fx(17), 0x03, ...Array(19).fill(0xFF), ...tail, ...stop8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF]]);
+    assert.deepEqual((await f13.link.live()).cpu1, {relaunched: 0, reboots: 0, why: null, silent: false, before: false, pc: 0, agoS: null}, 'none since power-on'); }
   w[1] = 3; const f2 = fake(() => [0, [1, ...w.flatMap(le)]]);
   assert.equal((await f2.link.restartInfo()).crash.load, null, 'a crash: psr and the ETM trace are its own'); }
 assert.match(resetCause({why: null, p3: 0x02, rst: 0x1}).text, /brown-out.*VDDIO low \(P3_RST_SRC 0x02, RST_SRC 0x1\)/);

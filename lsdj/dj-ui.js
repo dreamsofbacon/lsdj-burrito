@@ -1494,11 +1494,13 @@ function drawMixer() {
     el('details', {className: 'dj-setup', open: setupOpen(p), ontoggle: e => { if (e.target.open !== setupOpen(p)) store.set('dj-mixer-setup', e.target.open ? '1' : '0'); }},
       el('summary', {title: 'The MIDI mixer: which one, its ports and channels, the crossfader curve'}, el('span', {className: 'dj-setup-h', textContent: '⚙ Setup'}), el('span', {className: 'dj-small', textContent: p.name})),
       el('div', {className: 'dj-setup-body'},
-      sel(PRESETS.map(x => [x.id, x.name + (x.verified ? '' : ' (unverified)')]), mixer.id, v => { mixer.id = v; mixer.faders = {}; store.set('dj-mixer', v); setXfader(mixer.xfader); draw(); }, 'Mixer'),
+      sel(PRESETS.map(x => [x.id, x.name + (x.verified ? '' : ' (untested)')]), mixer.id, v => { mixer.id = v; mixer.faders = {}; store.set('dj-mixer', v); setXfader(mixer.xfader); draw(); }, 'Mixer'),
       p.id === 'none' ? null : el('div', {className: 'dj-row'}, el('label', {}, 'From ', portSel(ports.ins, mixer.inId, setMixerIn, 'Mixer MIDI in')),
         el('label', {}, 'To ', portSel(ports.outs, mixer.outId, v => { mixer.outId = v; store.set('dj-mixer-out', v); }, 'Mixer MIDI out'))),
       p.id === 'none' ? null : el('div', {className: 'dj-row'}, el('label', {}, 'A on ', chSel(0)), el('label', {}, 'B on ', chSel(1))),
       p.note ? el('p', {className: 'dj-small', textContent: p.note}) : null,
+      /* (Colin's test, 2026-11-09: the TX-6 didn't act on the page's CC 7; untested presets say so) */
+      p.verified ? null : el('p', {className: 'dj-small dj-untested', textContent: 'Untested with a real one. If the crossfader or faders do nothing, choose No MIDI mixer (on-screen).'}),
       el('label', {className: 'dj-small'}, 'Crossfader ', sel(CURVES.map(c => [c, {smooth: 'Smooth fade', linear: 'Linear', cut: 'Cut (scratch)'}[c]]), mixer.curve,
         v => { mixer.curve = v; store.set('dj-curve', v); setXfader(mixer.xfader); }, 'Crossfader curve')),
       p.id === 'learn' ? learnBox() : null))].filter(Boolean));
