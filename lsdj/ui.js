@@ -6,9 +6,9 @@ import {getFirmwareSelection} from './install-ui.js';
 const $ = id => document.getElementById(id);
 const TABS = ['live-sec', 'songs-sec', 'theme-sec', 'settings-sec'];
 const VIEW_OF = {home: 'home', connect: 'device', install: 'install', 'rom-step': 'install', 'install-sec': 'install', 'emulator-sec': 'try',
-  songtools: 'studio', 'songtools-sec': 'studio', carts: 'studio', 'carts-sec': 'studio', studio: 'studio', 'studio-sec': 'studio'};
+  songtools: 'studio', 'songtools-sec': 'studio', carts: 'studio', 'carts-sec': 'studio', studio: 'studio', 'studio-sec': 'studio', deckart: 'studio', 'deckart-sec': 'studio'};
 /* the Studio's sections: which one an address shows (Build is the page's own address) */
-const STUDIO_SEC = {studio: 'studio-sec', 'studio-sec': 'studio-sec', carts: 'carts-sec', 'carts-sec': 'carts-sec', songtools: 'songtools-sec', 'songtools-sec': 'songtools-sec'};
+const STUDIO_SEC = {studio: 'studio-sec', 'studio-sec': 'studio-sec', carts: 'carts-sec', 'carts-sec': 'carts-sec', songtools: 'songtools-sec', 'songtools-sec': 'songtools-sec', deckart: 'deckart-sec', 'deckart-sec': 'deckart-sec'};
 TABS.forEach(t => { VIEW_OF[t] = 'device'; });
 
 let connected = false, tab = 'live-sec', step = 1, rom = {ready: false, fits: false, prepared: false};

@@ -33,9 +33,9 @@ export function loadItems(text) {
   if (!Array.isArray(list)) return [];
   return list.filter(i => i && typeof i.id === 'string' && (idOk(i.rom) || idOk(i.sav)))
     .map(i => ({id: i.id, name: String(i.name || 'Untitled').slice(0, 60), rom: idOk(i.rom) ? i.rom : null,
-      sav: idOk(i.sav) ? i.sav : null, added: +i.added || 0, color: colorOk(i.color), img: idOk(i.img) ? i.img : null}));
+      sav: idOk(i.sav) ? i.sav : null, added: +i.added || 0, color: colorOk(i.color), img: idOk(i.img) ? i.img : null, deck: idOk(i.deck) ? i.deck : null}));
 }
-export const saveItems = items => JSON.stringify(items.map(({id, name, rom, sav, added, color, img}) => ({id, name, rom, sav, added, color, img: img || null})));
+export const saveItems = items => JSON.stringify(items.map(({id, name, rom, sav, added, color, img, deck}) => ({id, name, rom, sav, added, color, img: img || null, deck: deck || null})));
 
 /* a cartridge label's colour: a preset (index.html .crate-cart[data-color]) or any colour as #rrggbb (cart-label.js) */
 export const CART_COLORS = ['grey', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
@@ -43,6 +43,8 @@ const colorOk = v => CART_COLORS.includes(v) ? v : typeof v === 'string' && /^#[
 export const recolorItem = (items, id, color) => items.map(i => i.id === id ? {...i, color: colorOk(color)} : i);
 /* its label's picture: a library id (kind 'img'), or null for none */
 export const setImage = (items, id, img) => items.map(i => i.id === id ? {...i, img: idOk(img) ? img : null} : i);
+/* the deck template it brings (deck-art.js: a library id, kind 'deck'; shown on the deck holding it), or null */
+export const setDeck = (items, id, deck) => items.map(i => i.id === id ? {...i, deck: idOk(deck) ? deck : null} : i);
 /* pictures no item uses any more (removed from the library with the item, or when replaced) */
 export const unusedImages = (items, before) => [...new Set(before.map(i => i.img).filter(Boolean))].filter(x => !items.some(i => i.img === x));
 /* your own order (a setlist): the item moved to `to` (its new index) */
@@ -66,10 +68,10 @@ export function viewItems(items, {query = '', sort = 'mine'} = {}, text = () => 
 let seq = 0;
 const newId = () => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 /* a new item at the end; rom / sav: library ids. The same pair twice is kept once. */
-export function addItem(items, {name, rom = null, sav = null, color = 'grey', img = null}) {
+export function addItem(items, {name, rom = null, sav = null, color = 'grey', img = null, deck = null}) {
   if (!rom && !sav) return items;
   if (items.some(i => i.rom === rom && i.sav === sav)) return items;
-  return [...items, {id: newId(), name: String(name || 'Untitled').slice(0, 60), rom, sav, added: Date.now(), color: colorOk(color), img: idOk(img) ? img : null}];
+  return [...items, {id: newId(), name: String(name || 'Untitled').slice(0, 60), rom, sav, added: Date.now(), color: colorOk(color), img: idOk(img) ? img : null, deck: idOk(deck) ? deck : null}];
 }
 export const removeItem = (items, id) => items.filter(i => i.id !== id);
 export const renameItem = (items, id, name) => items.map(i => i.id === id ? {...i, name: String(name || i.name).slice(0, 60)} : i);

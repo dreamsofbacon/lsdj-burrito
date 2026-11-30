@@ -4,7 +4,7 @@
 // that FM-1 alone (install.js installOn: nothing is sent to the other FM-1s, the other decks' gear or the mixer),
 // then a paired .sav follows. lsdj/crate.js holds the list; the files stay in this browser (kit-library.js).
 import {KEY, fileKind, loadItems, saveItems, addItem, removeItem, renameItem, pairItems, unusedSaves, describe,
-  recolorItem, setImage, unusedImages, moveItem, viewItems, formatOfTitle, installedFm1} from './crate.js';
+  recolorItem, setImage, setDeck, unusedImages, moveItem, viewItems, formatOfTitle, installedFm1} from './crate.js';
 import {labelEditor, paintLabel, imageUrl, isHex} from './cart-label.js';
 import {cartFace} from './cart-face.js';
 import {opens, needsText} from './lsdj-sets.js';
@@ -19,6 +19,8 @@ import {installing, setInstallTarget} from './install-ui.js';
 import {chooseLsdj} from './choose-lsdj.js';
 import {matchCart, notePrint} from './cartridges.js';
 import {zipStore} from './zip.js';
+import {packBurrito, readBurrito, rebuildRom, placeKits, EXT as BURRITO} from './burrito-file.js';
+import {keepTemplate, templateInfo, KIND as DECK_KIND} from './deck-art.js';
 const popout = () => import('./popout.js');   /* (only when asked: it needs a browser; crate-held.mjs runs in Node) */
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -49,7 +51,7 @@ const bytesOf = id => files.get(id)?.bytes || null;
    #rrggbb; img: a picture's bytes (cart-label.js shrinkImage). A cartridge is never made without its LSDj (Colin):
    songs given alone ask which LSDj goes with them (choose-lsdj.js; prefer: a cartridge id to pick first). -> the
    item, or null (cancelled: nothing added). An LSDj alone is a cartridge with no songs yet. */
-export async function addToCrate({name, rom = null, sav = null, color = 'grey', img = null, imgSrc = null, prefer = null, from = 'made'}) {
+export async function addToCrate({name, rom = null, sav = null, color = 'grey', img = null, imgSrc = null, deck = null, prefer = null, from = 'made'}) {
   if (!rom && !sav) return null;
   if (!rom) {
     const c = await chooseLsdj({title: name, savs: [sav], prefer, action: 'Add to the crate'});
@@ -61,11 +63,11 @@ export async function addToCrate({name, rom = null, sav = null, color = 'grey', 
     say(`${name}: making its LSDj fit the FM-1 (only the kits and samples its songs play)…`);
     const carts = await cartsFor({name, rom, sav});
     let first = null;
-    for (const c of carts) { const it = await keep({...c, color, img, imgSrc, from: 'made'}); first ??= it; }
+    for (const c of carts) { const it = await keep({...c, color, img, imgSrc, deck, from: 'made'}); first ??= it; }
     fitSaid(name, carts);
     return first;
   }
-  return keep({name, rom, sav, color, img, imgSrc, from});
+  return keep({name, rom, sav, color, img, imgSrc, deck, from});
 }
 /* the FM-1's slot for LSDj (template.json), once */
 let capacityP = null;
@@ -109,16 +111,16 @@ async function makeFit(item) {
     const [first, ...more] = carts;
     const r = await addToLibrary('rom', `${first.name}.gb`, first.rom, {from: 'made'}), s = await addToLibrary('sav', `${first.name}.sav`, first.sav, {crc: crc32(first.sav)});
     items = items.map(i => i.id === item.id ? {...i, rom: r.id, sav: s.id} : i); save();
-    for (const c of more) await keep({...c, color: item.color, from: 'made'});
+    for (const c of more) await keep({...c, color: item.color, deck: item.deck, from: 'made'});
     await tidy(before); drawList();
     fitSaid(item.name, carts);
   } catch (e) { say(`${item.name}: couldn't make it fit (${e.message}). Nothing was changed.`, 'bad'); }
 }
-async function keep({name, rom, sav = null, color = 'grey', img = null, imgSrc = null, from = 'made'}) {
+async function keep({name, rom, sav = null, color = 'grey', img = null, imgSrc = null, deck = null, from = 'made'}) {
   const r = await addToLibrary('rom', `${name}.gb`, rom, {from});
   const s = sav ? await addToLibrary('sav', `${name}.sav`, sav, {crc: crc32(sav)}) : null;   /* (crc: backups.js knows it kept) */
   const p = img ? await addToLibrary('img', `${name}.jpg`, img, imgSrc ? {src: imgSrc} : {}) : null;
-  items = addItem(items, {name, rom: r?.id || null, sav: s?.id || null, color, img: p?.id || null});
+  items = addItem(items, {name, rom: r?.id || null, sav: s?.id || null, color, img: p?.id || null, deck});
   save(); await refreshFiles(); setOpen(true); draw();
   return items.find(i => i.rom === r.id && i.sav === (s?.id || null)) ?? null;
 }
@@ -146,9 +148,79 @@ function cartFiles(item, folder = '') {
   if (!rom) return null;
   return [{name: `${folder}${n}.gb`, bytes: rom}, ...(sav ? [{name: `${folder}${n}.sav`, bytes: sav}] : [])];
 }
-function downloadZip(files, name) {
-  const a = el('a', {href: URL.createObjectURL(new Blob([zipStore(files)], {type: 'application/zip'})), download: name});
+function download(bytes, name, type = 'application/zip') {
+  const a = el('a', {href: URL.createObjectURL(new Blob([bytes], {type})), download: name});
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+const downloadZip = (files, name) => download(zipStore(files), name);
+/* ---- .burrito: a cartridge to hand out, without LSDj (burrito-file.js) ----
+   the samples of LSDj's own kits (their hashes only: stock-samples.json), once */
+let stockP = null;
+const stockSamples = () => stockP ??= fetch('lsdj/stock-samples.json').then(r => r.json()).then(j => ({samples: new Set(j.samples)}))
+  .catch(() => { stockP = null; throw Error('The list of LSDj\'s own samples didn\'t load (offline?): try again.'); });
+async function burritoOf(item) {
+  const rom = bytesOf(item.rom);
+  if (!rom) return null;
+  const img = item.img ? files.get(item.img) : null, deck = item.deck ? files.get(item.deck) : null;
+  return packBurrito({name: item.name, color: item.color, rom, sav: item.sav ? bytesOf(item.sav) : null, art: img?.bytes ?? null, artSrc: img?.src ?? null,
+    deck: deck ? {bytes: deck.bytes, ...templateInfo(deck)} : null, version: describe(item, bytesOf).version || undefined}, await stockSamples());
+}
+async function shareCart(item) {
+  try {
+    const b = await burritoOf(item);
+    if (!b) return say(`${item.name} has no LSDj: choose its LSDj first. Nothing was exported.`, 'warn');
+    download(b, `${safeName(item.name)}${BURRITO}`, 'application/octet-stream');
+    say(`${item.name}: ${safeName(item.name)}${BURRITO}, to share: its songs, label, deck art and its own kits, without LSDj (whoever opens it uses their own LSDj).`, 'ok');
+  } catch (e) { say(`${item.name}: ${e.message}`, 'bad'); }
+}
+async function shareAll() {
+  const out = [], left = [], used = new Set();
+  try {
+    for (const i of items) {
+      const b = await burritoOf(i);
+      if (!b) { left.push(i.name); continue; }
+      let n = safeName(i.name);
+      for (let k = 2; used.has(n.toLowerCase()); k++) n = `${safeName(i.name)} ${k}`;
+      used.add(n.toLowerCase()); out.push({name: `${n}${BURRITO}`, bytes: b});
+    }
+  } catch (e) { return say(e.message, 'bad'); }
+  if (!out.length) return say('No complete cartridges to share: each needs its LSDj. Nothing was exported.', 'warn');
+  downloadZip(out, 'lsdj-cartridges-to-share.zip');
+  say(`${out.length} cartridge${out.length === 1 ? '' : 's'} to share (a ${BURRITO} file each, without LSDj, in a .zip).` + (left.length ? ` Left out, no LSDj: ${left.join(', ')}.` : ''), left.length ? 'warn' : 'ok');
+}
+/* a .burrito opened: a deck template kept, or a cartridge rebuilt from this browser's LSDj files (the one it was made
+   with, found by its code; else one chosen, its kits put in) and added */
+export async function openBurrito(f) {
+  const b = await readBurrito(new Uint8Array(await f.arrayBuffer())), m = b.manifest;
+  const t = m.deck ? await keepTemplate(b.files.get(m.deck.file), m.deck) : null;
+  await refreshFiles();
+  if (m.type === 'template') { draw(); return say(`Deck template "${t.title}"${t.artist ? ` by ${t.artist}` : ''} kept: choose it on a card's label (Deck art).`, 'ok'); }
+  const sav = m.sav ? b.files.get(m.sav) : null, roms = [...files.values()].filter(x => x.kind === 'rom').map(x => x.bytes);
+  let r = await rebuildRom(b, roms), how;
+  if (r) how = r.exact ? `rebuilt from your LSDj ${m.lsdj.version}, exactly as shared` : `rebuilt from your LSDj ${m.lsdj.version}`;
+  else {
+    const c = await chooseLsdj({title: `${m.name} (made with LSDj ${m.lsdj.version}: none of your LSDj files is that one)`, savs: sav ? [sav] : [], action: 'Use this LSDj'});
+    if (!c) return say(`${m.name}: no LSDj chosen. Nothing was added.`, 'warn');
+    const p = await placeKits(b, c.bytes, roms);
+    r = {rom: p.rom, missing: p.missing, skipped: p.skipped};
+    how = `with ${c.name} (it was made with LSDj ${m.lsdj.version})` + (p.skipped.length ? `; no kit slot there for ${p.skipped.join(', ')}` : '');
+  }
+  const missing = [...new Set(r.missing.map(x => x.kit))];
+  const it = await addToCrate({name: m.name, rom: r.rom, sav, color: m.color || 'grey', img: m.art ? b.files.get(m.art) : null,
+    imgSrc: m.artSrc ? b.files.get(m.artSrc) : null, deck: t?.id ?? null, from: 'made'});
+  if (!it) return;
+  say(`${m.name}: ${how}.` + (missing.length ? ` Some samples of LSDj's own kits (${missing.join(', ')}) aren't in your LSDj files: they're silent. Add the LSDj it was made with, then open it again.` : ''),
+    missing.length || r.skipped?.length ? 'warn' : 'ok');
+}
+/* the deck template of the card deck i holds (dj-ui.js shows it), or null */
+export function heldDeckArt(i) {
+  const d = fm1Decks().find(x => x.i === i);
+  if (!d) return null;
+  for (const item of items) {
+    if (!item.deck) continue;
+    if (heldBy(item, describe(item, bytesOf)).includes(d.name)) return files.get(item.deck) ?? null;
+  }
+  return null;
 }
 function exportCart(item) {
   const f = cartFiles(item);
@@ -192,6 +264,10 @@ async function setArt(item, {img, src}) {
 async function openFiles(list) {
   const byName = new Map();
   for (const f of list) {
+    if (f.name.toLowerCase().endsWith(BURRITO)) {
+      try { await openBurrito(f); } catch (e) { say(`${f.name}: ${e.message}`, 'bad'); }
+      continue;
+    }
     const bytes = new Uint8Array(await f.arrayBuffer()), kind = fileKind(bytes), name = f.name.replace(/\.(sav|gbc?)$/i, '');
     if (!kind) { say(`${f.name} is neither an LSDj save nor an LSDj ROM.`, 'warn'); continue; }
     const e = byName.get(name.toLowerCase()) ?? {name};
@@ -516,7 +592,8 @@ function card(item, reorder) {
     onArt: art => setArt(item, art),
     original: () => files.get(item.img)?.src ?? null,
     onError: m => say(`${item.name}: ${m}`, 'bad'),
-    onNoImage: async () => { const before = items; items = setImage(items, item.id, null); save(); await tidy(before); drawList(); }}) : null;
+    onNoImage: async () => { const before = items; items = setImage(items, item.id, null); save(); await tidy(before); drawList(); },
+    deck: {value: item.deck, options: deckTemplates(), onChange: id => { items = setDeck(items, item.id, id); save(); drawList(); dj.artChanged?.(); }}}) : null;
   const songs = t.missing ? null : el('details', {className: 'crate-songs', open: openSongs.has(item.id),
     ontoggle: e => { if (e.currentTarget.open) openSongs.add(item.id); else openSongs.delete(item.id); }},
     el('summary', {textContent: item.sav ? `Songs (${t.songs.length})` : 'Kits'}),
@@ -548,13 +625,18 @@ function card(item, reorder) {
         : tooBig && item.sav ? btn('Make it fit', () => void makeFit(item), {className: 'on', title: 'Keep only the kits and samples its songs play, so it loads on the FM-1'})
         : !item.sav ? btn(pairFrom === item.id ? 'Cancel' : 'Pair', () => { pairFrom = pairFrom === item.id ? null : item.id; drawList(); },
           {title: 'Pair this LSDj with songs: then press Pair here on a card with songs'}) : null,
-      item.rom ? btn('⇩', () => exportCart(item), {title: 'Download this cartridge: its LSDj (.gb) and songs (.sav), the same name', ariaLabel: `Download ${item.name}`}) : null,
+      item.rom ? el('details', {className: 'crate-dl'}, el('summary', {textContent: '⇩', title: 'Download this cartridge', ariaLabel: `Download ${item.name}`}),
+        el('div', {className: 'crate-dl-menu'},
+          btn(`Share (${BURRITO}, no LSDj)`, () => void shareCart(item), {title: 'One file to hand out: its songs, label, deck art and its own kits, without LSDj (whoever opens it uses their own)'}),
+          btn('With LSDj (.gb + .sav)', () => exportCart(item), {title: 'Its LSDj (.gb) and songs (.sav), the same name, in a .zip: for your own use'}))) : null,
       btn('✕', () => { asking = {id: item.id, remove: true}; drawList(); }, {title: 'Take it out of the crate', ariaLabel: `Remove ${item.name}`})),
     asking?.id === item.id && view === 'cards' ? askBox(item, t) : null);
   c.dataset.id = item.id; paintLabel(c, item.color);
   return c;
 }
 const openSongs = new Set();
+/* the deck templates in this browser, for a card's label (deck-art.js) */
+const deckTemplates = () => [...files.values()].filter(f => f.kind === DECK_KIND).sort((a, b) => b.added - a.added).map(f => ({id: f.id, ...templateInfo(f)}));
 
 /* ---- the crate: its bar (built once: the search keeps its focus), the cards (drawn again on any change) ---- */
 let listEl = null, grabsEl = null, countEl = null, setOpen = () => {};
@@ -596,7 +678,7 @@ export async function mountCrate(box) {
   root = box;
   /* (storage that isn't kept: the cards and their files last only for this visit; kit-library.js) */
   if (!mountCrate.heard) { mountCrate.heard = true; document.addEventListener('kit-library-trouble', e => say(e.detail.text, 'warn')); }
-  const pick = el('input', {type: 'file', accept: '.sav,.gb,.gbc', multiple: true, hidden: true,
+  const pick = el('input', {type: 'file', accept: `.sav,.gb,.gbc,${BURRITO}`, multiple: true, hidden: true,
     onchange: async () => { await openFiles([...pick.files]); pick.value = ''; }});
   const search = el('input', {type: 'search', placeholder: 'Find a card or song', className: 'crate-search',
     oninput: () => { query = search.value; drawList(); }});
@@ -644,13 +726,16 @@ export async function mountCrate(box) {
   }
   root.replaceChildren(
     el('div', {className: 'crate-top'}, toggle, el('div', {className: 'seg crate-modes', role: 'group', ariaLabel: 'Where the crate shows'}, fullBtn, popBtn), countEl, views, search, sorter,
-      btn('Open files…', () => pick.click(), {title: 'An LSDj (.gb) and its songs (.sav): pick both (the same name pairs them), or a .sav alone and choose its LSDj. Kept in this browser only'}), pick,
+      btn('Open files…', () => pick.click(), {title: `An LSDj (.gb) and its songs (.sav): pick both (the same name pairs them), or a .sav alone and choose its LSDj; or a shared cartridge or deck template (${BURRITO}). Kept in this browser only`}), pick,
       btn('Make carts in Build →', () => { location.hash = '#studio'; }, {className: 'crate-new', title: 'Studio › Build: your songs, saves, projects and LSDj files made into cartridges, each holding only the kits its songs play; add them to this crate from there'}),
-      btn('Export cartridges', exportAll, {title: 'Every whole cartridge (LSDj + songs) as a .zip: a folder each with its .gb and .sav'}), grabsEl),
+      el('details', {className: 'crate-dl crate-export'}, el('summary', {textContent: 'Export cartridges', title: 'Every whole cartridge in a .zip'}),
+        el('div', {className: 'crate-dl-menu'},
+          btn(`All to share (${BURRITO} each, no LSDj)`, () => void shareAll(), {title: 'A file each to hand out, without LSDj: songs, label, deck art and their own kits'}),
+          btn('All with LSDj (.gb + .sav)', exportAll, {title: 'A folder each with its .gb and .sav: for your own use'}))), grabsEl),
     el('div', {className: 'crate-body'}, listEl, statusEl));
   openCrate(store.get('dj-crate-open', '0') === '1');
   await refreshFiles();
   draw();
-  document.addEventListener('kit-library', () => void refreshFiles().then(draw));
+  document.addEventListener('kit-library', () => void refreshFiles().then(() => { draw(); dj.artChanged?.(); }));
 }
 export const crateRedraw = () => draw();

@@ -15,6 +15,10 @@
 import {libraryFiles, addToLibrary, hashOf} from './kit-library.js';
 import {cartWork as call} from './cart-work.js';
 import {labelEditor, paintLabel} from './cart-label.js';
+import {templates as deckTemplates, templateInfo} from './deck-art.js';
+/* the deck templates in this browser (Studio › Deck art), for a cartridge's label: read again when the library changes */
+let deckList = [];
+const loadDecks = async () => { try { deckList = (await deckTemplates()).map(f => ({id: f.id, ...templateInfo(f)})); } catch { deckList = []; } };
 import {cartFace} from './cart-face.js';
 import {FULL_LSDJ, buildSlot} from './lsdj-rom.js';
 import {kitSlots} from './lsdj-kit.js';
@@ -526,7 +530,8 @@ function cartCard(c, p) {
     onArt: ({img, src}) => { lab.img = img; lab.src = src; if (lab.url) URL.revokeObjectURL(lab.url); lab.url = URL.createObjectURL(new Blob([img], {type: 'image/jpeg'})); draw(); },
     original: () => lab.src ?? null,
     onError: m => say(m, 'bad'),
-    onNoImage: () => { lab.img = lab.src = null; if (lab.url) URL.revokeObjectURL(lab.url); lab.url = null; draw(); }}) : null;
+    onNoImage: () => { lab.img = lab.src = null; if (lab.url) URL.revokeObjectURL(lab.url); lab.url = null; draw(); },
+    deck: {value: lab.deck ?? null, options: deckList, onChange: id => { lab.deck = id; draw(); }}}) : null;
   const body = el('div', {className: 'studio-cart-body'});
   body.append(el('div', {className: 'studio-cart-head'}, withSel,
     many ? el('span', {className: 'studio-many', textContent: `makes ${parts.length} cartridges`}) : null,
@@ -665,7 +670,7 @@ async function markBuilt(m) {
 async function addOne(m) {
   const c = cartOf(m.id), lab = c?.label ?? {};
   await markBuilt(m);
-  await addToCrate({name: m.title, rom: m.rom, sav: m.sav, color: lab.color || 'grey', img: lab.img || null, imgSrc: lab.src || null, from: 'made'});
+  await addToCrate({name: m.title, rom: m.rom, sav: m.sav, color: lab.color || 'grey', img: lab.img || null, imgSrc: lab.src || null, deck: lab.deck || null, from: 'made'});
   m.added = true; await sendLibrary();
   say([`${m.title} is in the DJ crate: load it onto a deck in `, el('a', {href: '#live-sec', textContent: 'Perform › DJ'}), '.'], 'ok'); draw();
 }
@@ -695,7 +700,7 @@ export async function mountStudio(box) {
   ready = new Promise(r => { started = r; });
   if (!listening) {   /* (mounted again, as the tests do: one set of listeners for the one Studio) */
     listening = true;
-    document.addEventListener('kit-library', () => void guard(async () => { await ready; await sendLibrary(); await refresh(); }));
+    document.addEventListener('kit-library', () => { void loadDecks(); void guard(async () => { await ready; await sendLibrary(); await refresh(); }); });
     /* Songs & kits: a save that is full, and the songs that didn't fit it: all of them into cartridges here (also
        when handed over while the Studio is still starting) */
     document.addEventListener('studio-import', e => void guard(async () => { location.hash = '#studio'; await ready; await addFiles(e.detail.files, {sort: true}); }));
@@ -705,6 +710,7 @@ export async function mountStudio(box) {
 }
 async function mount(box) {
   root = box;
+  void loadDecks();   /* (not waited for: the label's Deck art list fills in on the next draw) */
   try { const m = await (await fetch('lsdj/template.json')).json(); if (Number.isInteger(m?.cartridge_capacity)) capacity = m.cartridge_capacity; } catch { /* the usual size */ }
   const input = (props, accept) => { const i = el('input', {type: 'file', multiple: true, hidden: true, ...props}); if (accept) i.accept = accept; i.onchange = () => { const f = [...i.files]; i.value = ''; guard(() => addFiles(f)); }; return i; };
   files.pick = input({}, '.sav,.lsdsng,.lsdprj,.gb,.gbc,.kit');

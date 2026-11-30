@@ -79,12 +79,19 @@ export async function runCrateCompleteUiTests() {
 
     /* a card downloads as NAME.gb + NAME.sav; Export cartridges: all of them */
     await until(() => card('Friday'), 'Friday drawn');
-    press(card('Friday'), '⇩');
+    /* (0.9.98-dev.33) ⇩ and Export cartridges: a small menu, with LSDj (.gb + .sav) or to share (.burrito, no LSDj) */
+    card('Friday').querySelector('.crate-dl > summary').click();
+    press(card('Friday'), 'With LSDj (.gb + .sav)');
     await until(() => clicks.includes('Friday.zip'), `Friday.zip: ${clicks}`);
-    press(crate, 'Export cartridges');
+    card('Friday').querySelector('.crate-dl > summary').click();
+    press(card('Friday'), 'Share (.burrito, no LSDj)');
+    await until(() => clicks.includes('Friday.burrito'), `Friday.burrito: ${clicks}`);
+    assert(/without LSDj/.test(crate.querySelector('.crate-status').textContent), `said: ${crate.querySelector('.crate-status').textContent}`);
+    crate.querySelector('.crate-export > summary').click();
+    press(crate, 'All with LSDj (.gb + .sav)');
     await until(() => clicks.includes('lsdj-cartridges.zip'), `the export: ${clicks}`);
     assert(/Exported \d+ cartridges/.test(crate.querySelector('.crate-status').textContent), `said: ${crate.querySelector('.crate-status').textContent}`);
-    return 'PASS whole cartridges: an LSDj and .sav of one name make one card, a .sav alone asks for its LSDj (Cancel: none), what a .sav needs (the card, an LSDj too old listed last), a card downloads as .gb + .sav, Export cartridges';
+    return 'PASS whole cartridges: an LSDj and .sav of one name make one card, a .sav alone asks for its LSDj (Cancel: none), what a .sav needs (the card, an LSDj too old listed last), a card downloads as .gb + .sav or to share (.burrito), Export cartridges';
   } finally {
     HTMLAnchorElement.prototype.click = realClick;
     dialog()?.remove();

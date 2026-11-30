@@ -26,7 +26,8 @@ import {unpackFx, packFx, unpackReverb, packReverb, packReverbSends, CHANNELS, f
 import {fxPanel} from './dj-fx.js';
 import {popOut, bringBack, isOut} from './popout.js';
 import {pageColours} from './page-theme.js';
-import {mountCrate, setCrateHooks, dropOnDeck, crateRedraw, CRATE_TYPE} from './crate-ui.js';
+import {mountCrate, setCrateHooks, dropOnDeck, crateRedraw, heldDeckArt, CRATE_TYPE} from './crate-ui.js';
+import {paintDeckArt} from './deck-art.js';
 import {timeLeft} from './crate.js';
 import {FULL_LSDJ} from './lsdj-rom.js';
 import {savHeader, HEADER, HEADER_SIZE, BLOCK_COUNT} from './lsdj-sav.js';
@@ -859,6 +860,15 @@ function drawLabel(d) {
   const held = heldSav(d);
   if (d.ui.chip) { d.ui.chip.hidden = !held; d.ui.chip.textContent = held ? held.name : ''; d.ui.chip.title = held ? `Deck ${NAMES[d.i]}'s FM-1 has "${held.name}"` : ''; }
   if ((held?.crc ?? null) !== (d.heldShown ?? null)) { d.heldShown = held?.crc ?? null; crateRedraw(); }
+  paintArt(d);
+}
+/* the deck template of the crate card this deck holds (deck-art.js): its background and the artist's credit */
+function paintArt(d) {
+  if (!d.ui?.box) return;
+  const art = d.kind === 'fm1' ? heldDeckArt(d.i) : null;
+  if ((art?.id ?? null) === (d.artShown ?? null) && (art?.title ?? null) === (d.artTitle ?? null) && (art?.dim ?? null) === (d.artDim ?? null)) return;
+  d.artShown = art?.id ?? null; d.artTitle = art?.title ?? null; d.artDim = art?.dim ?? null;
+  paintDeckArt(d.ui.box, art, d.ui.credit);
 }
 /* the .sav this page last sent to the deck's FM-1, while the FM-1 still reports it (not changed since) */
 function heldSav(d) {
@@ -1805,8 +1815,9 @@ export function mountDj(box) {
     const warn = el('p', {className: 'dj-warn', role: 'status', hidden: true});
     const keyChip = el('span', {className: 'dj-key', hidden: true, role: 'status'});   /* the song's key (deckSong) */
     const presets = el('div', {className: 'dj-presets', hidden: true, role: 'group', ariaLabel: `Deck ${NAMES[d.i]} presets`});   /* (drawPresets) */
+    const credit = el('a', {className: 'dj-art-credit', hidden: true, target: '_blank', rel: 'noopener'});   /* the deck template's artist (paintArt) */
     const box = el('section', {className: `dj-deck dj-deck-${d.i ? 'b' : 'a'}`, ariaLabel: `Deck ${NAMES[d.i]}`}, el('h4', {className: 'dj-deck-head'},
-      el('span', {className: 'dj-deck-id', title: `Deck ${NAMES[d.i]}`}, el('span', {className: 'sr-only', textContent: 'Deck '}), NAMES[d.i]), pick, chip, keyChip), warn, presets, body);
+      el('span', {className: 'dj-deck-id', title: `Deck ${NAMES[d.i]}`}, el('span', {className: 'sr-only', textContent: 'Deck '}), NAMES[d.i]), pick, chip, keyChip, credit), warn, presets, body);
     /* the crate (crate-ui.js): a card dropped here loads onto this deck; meanwhile a cover with its progress */
     const loadText = el('span'), loadBar = el('progress', {value: 0, max: 1, hidden: true});
     const loadEl = el('div', {className: 'dj-loading', hidden: true, role: 'status'}, loadText, loadBar);
@@ -1814,7 +1825,7 @@ export function mountDj(box) {
     box.ondragover = e => { if ([...(e.dataTransfer?.types || [])].includes(CRATE_TYPE)) { e.preventDefault(); box.classList.add('drop'); } };
     box.ondragleave = () => box.classList.remove('drop');
     box.ondrop = e => { box.classList.remove('drop'); dropOnDeck(e, d.i); };
-    d.ui = {pick, body, screen, box, warn, loadEl, loadText, loadBar, chip, keyChip, presets};
+    d.ui = {pick, body, screen, box, warn, loadEl, loadText, loadBar, chip, keyChip, presets, credit};
     /* never a scroll bar (Colin, 2026-11-30): the jog shrinks to its smallest first (index.html), then the deck
        takes the compact row; checked when the deck's size, its controls (drawDeck) or its strips change */
     const fit = () => fitDeck(box);
@@ -1961,6 +1972,7 @@ let crateBox = null;
 setCrateHooks({}, {
   decks: () => decks.map(d => ({i: d.i, name: NAMES[d.i], kind: d.kind, key: d.key || null})),
   held: i => heldSav(decks[i])?.crc ?? null,   /* (the crate's ON A / ON B: the checksum of the .sav that deck's FM-1 holds) */
+  artChanged: () => decks.forEach(paintArt),   /* (a card's deck template chosen or changed) */
   stop: i => { const d = decks[i]; d.clock?.stop(); setSynced(d, false); deckBend(d, 1); d.nudging = false; draw(); },
   assign: (i, key) => assign(decks[i], key ? `fm1:${key}` : ''),
   songLoaded: i => { if (decks[i]) decks[i].adoptSong = true; },   /* (its tempo from the next poll: songTempo) */

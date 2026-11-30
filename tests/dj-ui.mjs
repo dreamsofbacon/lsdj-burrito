@@ -887,6 +887,45 @@ export async function runDjUiTests() {
       /* ON A: on the card, and the deck's cartridge chip */
       const chipA = () => [...document.querySelectorAll('.dj-deck')][0].querySelector('.dj-cart-chip');
       await until(() => /ON A/.test(card().textContent) && !chipA().hidden && chipA().textContent === 'Friday', `ON A and the chip: ${card().textContent} / ${chipA().textContent}`, 8000);
+      /* a deck template on the card (deck-art.js, Colin 2026-11-30): deck A, which holds it, shows the artist's picture
+         and credit; deck B doesn't; None: gone. A shared .burrito of it opens back as a card with the same template */
+      {
+        const {keepTemplate} = await import('../lsdj/deck-art.js');
+        const cv = Object.assign(document.createElement('canvas'), {width: 40, height: 40}); cv.getContext('2d').fillRect(0, 0, 20, 40);
+        const png = new Uint8Array(await (await new Promise(r => cv.toBlob(r, 'image/png'))).arrayBuffer());
+        const tpl = await keepTemplate(png, {title: 'Neon', artist: 'Some Artist', link: 'https://example.com', dim: 0.4});
+        const pickArt = () => card().querySelector('.cart-deck-pick'), deckEl = n => document.querySelectorAll('.dj-deck')[n];
+        card().querySelector('.crate-colour').click();
+        await until(() => pickArt() && [...pickArt().options].some(o => o.value === tpl.id), 'Deck art on the label, the template offered');
+        pickArt().value = tpl.id; pickArt().dispatchEvent(new Event('change'));
+        await until(() => deckEl(0).classList.contains('has-art') && /url\(/.test(deckEl(0).style.getPropertyValue('--deck-art')), 'deck A shows the template');
+        const credit = deckEl(0).querySelector('.dj-art-credit');
+        assert(!credit.hidden && credit.textContent === 'art: Some Artist' && credit.href === 'https://example.com/', `the credit: ${credit.textContent} ${credit.href}`);
+        assert(getComputedStyle(deckEl(0)).backgroundImage.includes('blob:'), 'the picture is the deck\'s background');
+        assert(!deckEl(1).classList.contains('has-art'), 'deck B: not its card, no template');
+        const kept = JSON.parse(localStorage.getItem('dj-crate')).find(i => i.name === 'Friday');
+        assert(kept.deck === tpl.id, 'kept on the card');
+        /* shared and opened back (crate-ui.js openBurrito): a card rebuilt from the LSDj kept here, the template with it */
+        const {packBurrito} = await import('../lsdj/burrito-file.js'), {openBurrito} = await import('../lsdj/crate-ui.js');
+        const shared = await packBurrito({name: 'Shared', color: 'teal', rom: fridayRom, sav: buildSav(fakeSave([], 0), song(4), [{slot: 0, name: 'TECHNO', song: song(6)}], 0),
+          deck: {bytes: png, title: 'Neon', artist: 'Some Artist', link: 'https://example.com', dim: 0.4}});
+        await openBurrito(new File([shared], 'Shared.burrito'));
+        await until(() => cart('Shared'), 'the shared cartridge in the crate');
+        const sh = JSON.parse(localStorage.getItem('dj-crate')).find(i => i.name === 'Shared');
+        assert(sh.deck === tpl.id && sh.color === 'teal' && sh.rom, `opened with its template and LSDj: ${JSON.stringify(sh)}`);
+        assert(/exactly as shared/.test(crate.querySelector('.crate-status').textContent), `rebuilt exactly: ${crate.querySelector('.crate-status').textContent}`);
+        [...cart('Shared').querySelectorAll('button')].find(b => b.textContent === '✕').click();
+        await until(() => cart('Shared').querySelector('.crate-ask'), 'remove asks');
+        [...cart('Shared').querySelectorAll('.crate-ask button')].find(b => b.textContent === 'Remove').click();
+        await until(() => !cart('Shared'), 'Shared removed');
+        /* None: gone */
+        if (!pickArt()) card().querySelector('.crate-colour').click();
+        await until(() => pickArt(), 'the label again');
+        pickArt().value = ''; pickArt().dispatchEvent(new Event('change'));
+        await until(() => !deckEl(0).classList.contains('has-art') && credit.hidden, 'None: the deck plain again');
+        card().querySelector('.crate-colour').click();
+        await until(() => !card().querySelector('.cart-label-edit'), 'the editor closed');
+      }
       /* held: loads at once, no question (Load A again: the same songs) */
       const heldFrom = A.begins, holdBtn = cardBtn('Load A');
       holdBtn.dispatchEvent(new PointerEvent('pointerdown', {button: 0, bubbles: true}));

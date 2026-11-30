@@ -47,8 +47,10 @@ export function imageUrl(id, bytes) {
 /* the label editor: colour swatches, Custom… (any colour), Artwork… (chosen, sized and cropped: cart-crop.js),
    Re-crop… (from the picture kept with it), No picture.
    {color, hasImage, name, meta}; onColor(color), onArt({img, src}) (the crop's and the original's JPEG bytes),
-   onNoImage(), original(): the kept original's bytes or null (no Re-crop…), onError(message) */
-export function labelEditor({color, hasImage, name = 'Cart', meta = '', onColor, onArt, onNoImage, original = null, onError = m => console.error(m)}) {   /* (every caller passes onError) */
+   onNoImage(), original(): the kept original's bytes or null (no Re-crop…), onError(message);
+   deck: {value (a template's id or null), options: [{id, title, artist}], onChange(id | null)}: the deck template the
+   cartridge brings to the DJ deck holding it (deck-art.js; made in Studio › Deck art) */
+export function labelEditor({color, hasImage, name = 'Cart', meta = '', onColor, onArt, onNoImage, original = null, onError = m => console.error(m), deck = null}) {   /* (every caller passes onError) */
   const crop = async source => {
     try {
       const {cropArtwork} = await import('./cart-crop.js');
@@ -73,5 +75,13 @@ export function labelEditor({color, hasImage, name = 'Cart', meta = '', onColor,
       el('button', {type: 'button', textContent: hasImage ? 'New artwork…' : 'Artwork…', onclick: () => file.click(), title: 'A picture for the label: you size and crop it next (kept in this browser, never uploaded)'}),
       src ? el('button', {type: 'button', textContent: 'Re-crop…', onclick: () => void crop(new Blob([src], {type: 'image/jpeg'})), title: 'Size and crop the same picture again'}) : null,
       hasImage ? el('button', {type: 'button', textContent: 'No picture', onclick: () => onNoImage()}) : null, file));
+  if (deck) {
+    const pick = el('select', {className: 'cart-deck-pick', onchange: () => deck.onChange(pick.value || null)},
+      new Option('None', ''), ...deck.options.map(o => new Option(o.artist ? `${o.title} (${o.artist})` : o.title, o.id)));
+    pick.value = deck.options.some(o => o.id === deck.value) ? deck.value : '';
+    pick.setAttribute('aria-label', `${name}: deck art`);
+    box.append(el('label', {className: 'cart-deck-art', title: 'A picture for the DJ deck that holds this cartridge (make or open templates in Studio › Deck art)'},
+      'Deck art ', pick, deck.options.length ? null : el('a', {href: '#deckart', textContent: 'make one…'})));
+  }
   return box;
 }

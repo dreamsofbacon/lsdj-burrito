@@ -279,6 +279,7 @@ window.addEventListener('hashchange', () => void reopen());
     el('p', {className: 'hint', textContent: 'An LSDj you used before, kept in this browser (Cartridges), with the kits you chose for it.'}), pick));
   mountCarts($('carts'));
   void mountStudio($('studio'));
+  void import('./deck-art-ui.js').then(m => m.mountDeckArt($('deckart'))).catch(e => console.error(e));   /* Studio › Deck art */
   void reopen();
 }
 /* Cartridges › .kit files › Put in Install's LSDj (carts-ui.js): a saved .kit into the first empty kit slot of the

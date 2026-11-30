@@ -6,7 +6,7 @@
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>Dreamy_bacon's LSDJ Burrito</title>
 <!-- every module the page imports at start, fetched at once instead of one import level at a time (tests/preload.mjs) -->
-<link rel="modulepreload" href="lsdj/lsdj-rom.js"><link rel="modulepreload" href="lsdj/lsdj-firmware.js"><link rel="modulepreload" href="lsdj/kits-ui.js"><link rel="modulepreload" href="lsdj/songs-ui.js"><link rel="modulepreload" href="lsdj/lsdj-kit.js"><link rel="modulepreload" href="lsdj/lsdj-usage.js"><link rel="modulepreload" href="lsdj/gamepad.js"><link rel="modulepreload" href="lsdj/link.js"><link rel="modulepreload" href="lsdj/save-file.js"><link rel="modulepreload" href="lsdj/page-theme.js"><link rel="modulepreload" href="lsdj/crate-ui.js"><link rel="modulepreload" href="lsdj/conn-log.js"><link rel="modulepreload" href="lsdj/fm1-numbers.js"><link rel="modulepreload" href="lsdj/backups.js"><link rel="modulepreload" href="lsdj/cartridges.js"><link rel="modulepreload" href="lsdj/carts-ui.js"><link rel="modulepreload" href="lsdj/choose-lsdj.js"><link rel="modulepreload" href="lsdj/choose-fm1.js"><link rel="modulepreload" href="lsdj/arm.js"><link rel="modulepreload" href="lsdj/fx-model.js"><link rel="modulepreload" href="lsdj/fx-diagram.js">
+<link rel="modulepreload" href="lsdj/lsdj-rom.js"><link rel="modulepreload" href="lsdj/lsdj-firmware.js"><link rel="modulepreload" href="lsdj/kits-ui.js"><link rel="modulepreload" href="lsdj/songs-ui.js"><link rel="modulepreload" href="lsdj/lsdj-kit.js"><link rel="modulepreload" href="lsdj/lsdj-usage.js"><link rel="modulepreload" href="lsdj/gamepad.js"><link rel="modulepreload" href="lsdj/link.js"><link rel="modulepreload" href="lsdj/save-file.js"><link rel="modulepreload" href="lsdj/page-theme.js"><link rel="modulepreload" href="lsdj/crate-ui.js"><link rel="modulepreload" href="lsdj/conn-log.js"><link rel="modulepreload" href="lsdj/fm1-numbers.js"><link rel="modulepreload" href="lsdj/backups.js"><link rel="modulepreload" href="lsdj/cartridges.js"><link rel="modulepreload" href="lsdj/carts-ui.js"><link rel="modulepreload" href="lsdj/choose-lsdj.js"><link rel="modulepreload" href="lsdj/choose-fm1.js"><link rel="modulepreload" href="lsdj/arm.js"><link rel="modulepreload" href="lsdj/burrito-file.js"><link rel="modulepreload" href="lsdj/unzip.js"><link rel="modulepreload" href="lsdj/deck-art.js"><link rel="modulepreload" href="lsdj/fx-model.js"><link rel="modulepreload" href="lsdj/fx-diagram.js">
 <link rel="modulepreload" href="lsdj/zip.js"><link rel="modulepreload" href="lsdj/midiclock.js"><link rel="modulepreload" href="lsdj/dj-ui.js"><link rel="modulepreload" href="lsdj/usb-audio.js"><link rel="modulepreload" href="lsdj/screen.js"><link rel="modulepreload" href="lsdj/popout.js"><link rel="modulepreload" href="lsdj/install.js"><link rel="modulepreload" href="lsdj/swap.js"><link rel="modulepreload" href="emulator/core.js"><link rel="modulepreload" href="emulator/panel.js"><link rel="modulepreload" href="emulator/face.js"><link rel="modulepreload" href="emulator/save-flash.js"><link rel="modulepreload" href="vendor/fm1pkg.js"><link rel="modulepreload" href="lsdj/lsdj-sav.js"><link rel="modulepreload" href="lsdj/crate.js">
 <link rel="modulepreload" href="lsdj/kit-library.js"><link rel="modulepreload" href="lsdj/dj.js"><link rel="modulepreload" href="lsdj/dj-info.js"><link rel="modulepreload" href="lsdj/mixers.js"><link rel="modulepreload" href="lsdj/dj-tempo.js"><link rel="modulepreload" href="lsdj/dj-fx.js"><link rel="modulepreload" href="lsdj/song-key.js"><link rel="modulepreload" href="vendor/fm1ota.js"><link rel="modulepreload" href="lsdj/lsdj-sets.js"><link rel="modulepreload" href="lsdj/cart-work.js"><link rel="modulepreload" href="lsdj/cart-label.js"><link rel="modulepreload" href="lsdj/cart-face.js"><link rel="modulepreload" href="lsdj/studio-ui.js"><link rel="modulepreload" href="lsdj/presets-ui.js"><link rel="modulepreload" href="lsdj/presets.js">
 <script>/* the dev page (dreamsofbacon.github.io/lsdj-burrito-dev/, the site's dev branch): a banner, DEV in the
@@ -1393,6 +1393,37 @@ body.popped .crate-toggle{display:none}
   #dj-root .dj-deck .dj-view-area{height:auto;flex:none;min-height:0;display:block;container-type:normal}
   #dj-root .dj-deck .dj-display .dj-view-box{width:320px;height:288px;max-width:none;aspect-ratio:auto;margin:0 auto}
 }
+/* a deck template (deck-art.js): the artist's picture fills the deck, under the deck's own colour at --deck-dim, so the
+   controls (their own boxes) and the labels drawn straight on the deck stay readable; the credit in the deck's head */
+#dj-root .dj-deck.has-art{--deck-veil:color-mix(in srgb,var(--card) calc(var(--deck-dim,.55) * 100%),transparent);
+  background:linear-gradient(var(--deck-veil),var(--deck-veil)),var(--deck-art) center/cover no-repeat,var(--card)}
+.dj-art-credit{flex:0 1 auto;min-width:0;margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:none}
+.dj-art-credit[href]:hover{color:var(--accent);text-decoration:underline}
+/* a card's ⇩ and Export cartridges: a small menu (to share, without LSDj: a .burrito; or with LSDj) */
+.crate-dl{position:relative}
+.crate-dl>summary{list-style:none;cursor:pointer;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font-size:inherit;white-space:nowrap}
+.crate-dl>summary::-webkit-details-marker{display:none}
+.crate-dl[open]>summary{border-color:var(--accent)}
+.crate-dl-menu{position:absolute;z-index:30;bottom:calc(100% + 4px);right:0;display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--card2,var(--card));box-shadow:0 6px 18px #0008}
+.crate-export .crate-dl-menu{bottom:auto;top:calc(100% + 4px)}
+.crate-dl-menu button{white-space:nowrap;text-align:left}
+.cart-deck-art{display:flex;align-items:center;gap:6px;font-size:11px}.cart-deck-art select{font-size:11px;max-width:16em}
+/* Studio › Deck art (deck-art-ui.js): a pretend deck (the picture as a deck shows it, the controls' places outlined) */
+.deckart-preview{position:relative;flex:none;border-radius:10px;overflow:hidden;border:1px solid var(--line);
+  --deck-veil:color-mix(in srgb,var(--card) calc(var(--deck-dim,.55) * 100%),transparent);
+  background:linear-gradient(var(--deck-veil),var(--deck-veil)),var(--deck-art,none) center/cover no-repeat,var(--card)}
+.deckart-part{position:absolute;border:1px solid #fff6;border-radius:4px;background:#0000001f;pointer-events:none}
+.deckart-part.round{border-radius:50%}
+.deckart-part.screen{background:#000;border-color:#000}
+.deckart-edit{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card2,var(--card))}
+.deckart-form{display:flex;flex-direction:column;gap:8px;min-width:min(320px,100%);flex:1}
+.deckart-form h3{margin:0}
+.deckart-field{display:grid;grid-template-columns:11em minmax(0,1fr) auto;gap:8px;align-items:center}
+.deckart-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr));gap:12px;margin-top:12px}
+.deckart-item{display:flex;gap:12px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--card2,var(--card))}
+.deckart-info{display:flex;flex-direction:column;gap:4px;min-width:0}
+.deckart-info a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:600px){.deckart-field{grid-template-columns:minmax(0,1fr)}}
 #dj-root .dj-crate.full{position:fixed;inset:10px;flex-direction:column}   /* (over Perform's own crate rules) */
 #dj-root .dj-crate.full .crate-body{display:block;max-height:none;margin:6px 0 0}
 /* The phone's compact row (CUE, PLAY, SYNC, the tempo) in place of the jog wheel and tempo fader (Colin):
@@ -1786,7 +1817,7 @@ body.popped .crate-toggle{display:none}
 
 <!-- ============ STUDIO (Build, Cartridges, Songs & kits: one page, three sections) ============ -->
 <div class="view" data-view="studio" hidden>
-<nav class="studio-tabs" aria-label="Studio sections"><a href="#studio" data-sec="studio-sec">Build</a><a href="#carts" data-sec="carts-sec">Cartridges</a><a href="#songtools" data-sec="songtools-sec">Songs &amp; kits</a></nav>
+<nav class="studio-tabs" aria-label="Studio sections"><a href="#studio" data-sec="studio-sec">Build</a><a href="#carts" data-sec="carts-sec">Cartridges</a><a href="#songtools" data-sec="songtools-sec">Songs &amp; kits</a><a href="#deckart" data-sec="deckart-sec">Deck art</a></nav>
 <section id="studio-sec" class="studio-section">
 <h2>Cartridge studio</h2>
 <div id="studio"></div>
@@ -1798,6 +1829,10 @@ body.popped .crate-toggle{display:none}
 <section id="songtools-sec" class="studio-section" hidden>
 <h2>Songs &amp; kits</h2>
 <div id="songtools"></div>
+</section>
+<section id="deckart-sec" class="studio-section" hidden>
+<h2>Deck art</h2>
+<div id="deckart"></div>
 </section>
 </div>
 
