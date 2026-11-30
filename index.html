@@ -1385,6 +1385,13 @@ button.play{padding:0 5px;margin-right:3px;font-size:11px;line-height:1.5;min-wi
 .dj-crate.full .crate-list,body.popped .dj-crate .crate-list{flex-wrap:wrap;overflow:visible;justify-content:flex-start}
 body.popped .dj-crate{--crate-zoom:1;border:0;background:none;padding:0}
 body.popped .crate-toggle{display:none}
+/* Each deck's screen a fixed 2× (320 × 288) on a wide screen: it never grows or shrinks with the window or the crate
+   (Colin; in Perform's 1920 × 1080 stage it's zoomed only with the stage as a whole) */
+@media (min-width:961px){
+  #dj-root .dj-deck .dj-top-panel{flex:none;min-height:0;grid-template-rows:auto}
+  #dj-root .dj-deck .dj-view-area{height:auto;flex:none;min-height:0;display:block;container-type:normal}
+  #dj-root .dj-deck .dj-display .dj-view-box{width:320px;height:288px;max-width:none;aspect-ratio:auto;margin:0 auto}
+}
 #dj-root .dj-crate.full{position:fixed;inset:10px;flex-direction:column}   /* (over Perform's own crate rules) */
 #dj-root .dj-crate.full .crate-body{display:block;max-height:none;margin:6px 0 0}
 /* While the crate is open at the bottom (not full screen, not in its own window): the decks take the phone's compact

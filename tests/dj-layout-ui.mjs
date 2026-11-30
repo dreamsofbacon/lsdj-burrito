@@ -20,6 +20,10 @@ export async function runDjLayoutTests() {
   await until(() => $('.dj-deck-a .dj-view-box'), 'deck A shows its screen box');
   const crate = $('.dj-crate');
   const shown = s => { const e = $(s); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; };
+  /* the screen a fixed 2× (320 × 288; Perform's stage is zoomed to the window as a whole, app.js stageZoom) */
+  const z = +(getComputedStyle(document.body).getPropertyValue('--stagez') || 1) || 1;
+  const size = () => { const r = $('.dj-deck-a .dj-view-box').getBoundingClientRect(); return `${Math.round(r.width / z)}×${Math.round(r.height / z)}`; };
+  assert(size() === '320×288', `the screen a fixed 2×: ${size()}`);
   const jog = () => shown('.dj-deck-a .dj-jogwheel');
   const compact = () => !jog() && shown('.dj-deck-a .dj-play') && shown('.dj-deck-a .dj-sync') && shown('.dj-deck-a .dj-cue');
   /* at the bottom, after the decks; closed by default, the jog there */
@@ -28,6 +32,7 @@ export async function runDjLayoutTests() {
   /* open: the compact row; closed again: the jog */
   $('.crate-toggle').click(); await sleep(100);
   assert(crate.classList.contains('open') && compact(), 'open: the compact row, no jog');
+  assert(size() === '320×288', `crate open: the screen still ${size()}`);
   $('.crate-toggle').click(); await sleep(100);
   assert(jog(), 'closed: the jog wheel back');
   $('.crate-toggle').click(); await sleep(100);
@@ -46,5 +51,5 @@ export async function runDjLayoutTests() {
   crate.querySelector('.crate-pop').click();
   await until(() => !document.body.classList.contains('pop-dj-crate') && crate.ownerDocument === document && crate.isConnected, 'the crate back at the bottom');
   try { localStorage.removeItem('dj-crate-open'); } catch {}
-  return 'PASS DJ crate (wide): at the bottom after the decks, closed by default; open: the compact row, closed: the jog; Full screen and its own window keep the jog; Esc and back';
+  return 'PASS DJ crate (wide): the screen a fixed 320×288 (crate open or closed); at the bottom after the decks, closed by default; open: the compact row, closed: the jog; Full screen and its own window keep the jog; Esc and back';
 }
