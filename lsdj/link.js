@@ -429,7 +429,7 @@ export class Link {
     const s = (await this.req(OP.SYNC_SET, [v], {retries: 2, allow: [0, 1, 2]})).status;
     return s === 0 ? 'ok' : s === 2 ? 'playing' : 'no';
   }
-  /* 0.9.98-dev.4: this FM-1's deck for its OP4 (Play) / OP5 (Stop) keys and their lights: 'stopped', 'waiting' (for the
+  /* 0.9.98-dev.4: this FM-1's deck for its OP5 (Play) / OP4 (Stop) keys (dev.31; the other way before) and their lights: 'stopped', 'waiting' (for the
      bar), 'playing', or 'detach'. Sent every poll; the FM-1 lets go 3 s after the last one. false before (status 1).
      The keys come back through onDjKey('play' | 'stop'). */
   async djDeck(state) {
@@ -476,7 +476,8 @@ export class Link {
     /* (0.9.98-dev.21: a 12th word, CPU1 now -> cpu1 {running, reason (the CPU meter's R), tries, guard}; null before) */
     /* (0.9.98-dev.23: words 13-17, the record's psr and ETM trace; a hang's load figures in them) */
     /* (0.9.98-dev.24: words 18-25, a hang's last 8 seconds of load and speed test, oldest first -> load.history) */
-    if (![11, 12, 17, 25].some(n => r.data.length === 1 + 4 * n)) throw new LinkError('Invalid restart information from the FM-1.');
+    /* (0.9.98-dev.31: words 26-27, the stall rescue at a hang -> crash.rescue: rescueAt) */
+    if (![11, 12, 17, 25, 27].some(n => r.data.length === 1 + 4 * n)) throw new LinkError('Invalid restart information from the FM-1.');
     const w = Array.from({length: (r.data.length - 1) / 4}, (_, i) => rd32(r.data, 1 + 4 * i));
     const [count, vec, pc, rets, emu, dbg, sp, uptimeMs, early, p3, rst, c1, psr, e0, e1, e2, e3] = w;
     const load = vec === 254 && psr != null ? {share: psr / 10, scanUs: Math.round((e0 & 0xFFFF) / 24), audUs: Math.round((e0 >>> 16) / 24),
@@ -484,7 +485,8 @@ export class Link {
       history: w.length >= 25 ? w.slice(17, 25).map(speedFrom).filter(Boolean) : null} : null;
     const cpu1 = c1 == null ? null : {running: !!(c1 & 1), reason: c1 >> 8 & 255, tries: c1 >> 16 & 255, guard: !!(c1 >> 24 & 1), p33: c1 >>> 25};   /* (p33: P33 timeouts since boot, at most 127) */
     /* (0.9.98-dev.20: 3 a hang, the hang recorder's: CPU0 stuck about 6 s; the record's vector 254, rets the link op) */
-    return {why: [null, 'crash', 'watchdog', 'hang'][r.data[0]] ?? null, crash: count ? {count, vec, pc, rets, emu, dbg, sp, uptimeMs, early, load} : null, p3, rst, cpu1};
+    const rescue = vec === 254 && w.length >= 27 ? rescueAt(w[25], w[26]) : null;
+    return {why: [null, 'crash', 'watchdog', 'hang'][r.data[0]] ?? null, crash: count ? {count, vec, pc, rets, emu, dbg, sp, uptimeMs, early, load, rescue} : null, p3, rst, cpu1};
   }
   /* 0.9.98-dev.6, the presets (firmware/lsdj_presets.h, lsdj/presets.js); INFO's presets says the FM-1 has them.
      The list: {current (0..7, null none), names: [8, null = empty]} */
@@ -541,7 +543,15 @@ export function liveDj(e) {
 const CPU1_WHY = {1: 'stalled', 2: 'fault', 3: 'no-start', 4: 'no-park', 5: 'kept-out', 6: 'freed-cpu0'};
 export function cpu1From(w, pc, ago) {
   return {relaunched: w & 255, reboots: w >>> 8 & 255, why: CPU1_WHY[w >>> 16 & 7] ?? null, silent: !!(w >>> 19 & 1),
-          before: !!(w >>> 20 & 1), pc: pc >>> 0, agoS: ago === 0xFFFF ? null : ago};
+          before: !!(w >>> 20 & 1), pc: pc >>> 0, agoS: ago === 0xFFFF ? null : ago,
+          cacheFreed: w >>> 24 & 63};   /* (0.9.98-dev.31: stalls the stall rescue freed by clearing the instruction cache) */
+}
+/* 0.9.98-dev.31, the stall rescue at a hang (firmware board.c hang_check; RESTART's words 26-27) -> {steps (the last
+   stall's: read the stuck code, held CPU1, cleared the instruction cache, stopped CPU1), stage (0 none running, 1..4),
+   since power-on: fail (not freed), cache, hold, touch (freed by each; 63 at most), cpu1Pc (CPU1's last branch then)} */
+export function rescueAt(r, pc) {
+  return {steps: {read: !!(r & 1), hold: !!(r & 2), cache: !!(r & 4), stop: !!(r & 8)}, stage: r >>> 4 & 7,
+    fail: r >>> 8 & 63, cache: r >>> 14 & 63, hold: r >>> 20 & 63, touch: r >>> 26 & 63, cpu1Pc: pc >>> 0};
 }
 
 /* 0.9.98-dev.28, why LSDj last stopped (firmware lsdj_stopwhy.h; LIVE after the stall rescue) -> {why: 'quiet' (the MIDI

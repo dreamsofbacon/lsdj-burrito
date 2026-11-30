@@ -386,7 +386,7 @@ function armStart(d) {
     }
   }
   drawPlay(d);
-  void djKeys(d);   /* its FM-1's OP4 blinks until the start, then plays */
+  void djKeys(d);   /* its FM-1's OP5 (Play) blinks until the start, then plays */
   clearTimeout(d.djTimer); d.djTimer = setTimeout(() => void djKeys(d), Math.max(0, at - now()) + 10);
 }
 /* Next chain: when deck o's chain ends (dj.js chainEnd), from its last LIVE: the longest chain of the channels
@@ -401,7 +401,7 @@ function chainEndOf(o, t, bpm) {
   return chainEnd(l.chainPos[c], l.chainLen[c], l.rows[c] & 15, ((l.askedAt ?? t) + (l.gotAt ?? t)) / 2, bpm, t);
 }
 function cancelStart(d) { d.chainSaid = false; d.chainAt = null; cancelLater(d.startTimer); d.startTimer = 0; d.startAt = 0; clearTimeout(d.djTimer); }
-/* 0.9.98-dev.4: the deck on its FM-1's own keys, OP4 Play and OP5 Stop, lit as the deck (firmware/lsdj_djkeys.h).
+/* 0.9.98-dev.4: the deck on its FM-1's own keys, OP5 Play and OP4 Stop (dev.31; the other way before), lit as the deck (firmware/lsdj_djkeys.h).
    Each poll tells the FM-1 the deck's state (DJ_DECK); it lets go of the keys 3 s after the last one, and at once
    when the layout hides, the deck takes another FM-1, or the page closes. A firmware without it: not asked again. */
 const keysState = d => d.startTimer ? 'waiting' : !d.clock?.running ? 'stopped' : now() < (d.startAt || 0) ? 'waiting' : 'playing';

@@ -47,7 +47,7 @@ function fm1(n, title, fw = 'FM-1_997') {
   const fx = Array(68).fill(0); d.fxBytes = fx;   /* (a knob turned on the FM-1: change these) */
   fx[36] = 5; fx[37] = 2; fx[42] = 0xf2; fx[38] = 1;
   d.input = Object.assign(new EventTarget(), {id: `in-${n}`, name: 'FM-1', state: 'connected', onmidimessage: null});
-  /* OP4 (0) / OP5 (1) pressed on this FM-1: DJ_KEY, sent never asked */
+  /* Play (0, OP5) / Stop (1, OP4) pressed on this FM-1: DJ_KEY, sent never asked */
   d.djKey = k => queueMicrotask(() => d.input.onmidimessage?.({data: [0xf0, 0x7d, 0x47, 0x53, 0x34, 0, k, 0, 0xf7]}));
   d.output = {id: `out-${n}`, name: 'FM-1', state: 'connected', send(message, ts) {
     if (message[0] !== 0xf0) {
@@ -1087,16 +1087,16 @@ export async function runDjUiTests() {
       await until(() => B.djs.at(-1) === 1, `B told: stopped (${B.djs.slice(-5)})`, 3000);
       const sent = B.djs.length;
       B.djKey(0);
-      await until(() => dB.clock?.running, 'OP4 on FM-1 B started its deck');
+      await until(() => dB.clock?.running, 'Play (OP5) on FM-1 B started its deck');
       await until(() => B.djs.at(-1) === 3, `B told: playing (${B.djs.slice(sent)})`, 3000);
       assert(B.djs.slice(sent).includes(2), `B told: waiting for the bar first (${B.djs.slice(sent)})`);
       B.djKey(0); await sleep(100);
-      assert(dB.clock.running, 'OP4 again while playing: still playing (Play never stops)');
+      assert(dB.clock.running, 'Play again while playing: still playing (Play never stops)');
       B.djKey(1);
-      await until(() => !dB.clock?.running, 'OP5 on FM-1 B stopped its deck');
+      await until(() => !dB.clock?.running, 'Stop (OP4) on FM-1 B stopped its deck');
       await until(() => B.djs.at(-1) === 1, `B told: stopped again (${B.djs.slice(-3)})`, 3000);
       B.djKey(1); await sleep(100);
-      assert(!dB.clock.running, 'OP5 again while stopped: still stopped');
+      assert(!dB.clock.running, 'Stop again while stopped: still stopped');
       const n = B.djs.length; await sleep(1000);
       assert(B.djs.length - n >= 2, `told each poll: ${B.djs.length - n} in 1 s`);
       assert(!A.djs.length && A.djAsks <= 8, `FM-1 A (no DJ keys): asked ${A.djAsks} times, once a deck assignment`);
@@ -1135,4 +1135,46 @@ export async function djDemo() {
   [...document.querySelectorAll('.dj-deck')][0].querySelector('.dj-play').click();
   await sleep(1500);
   return 'demo';
+}
+
+/* Two FM-1s on two decks, the one in use pulled out (Colin, 2026-11-29: "the DJ UI still disconnects both if deck A
+   disconnects; if deck B disconnects, deck A remains connected"): the other deck plays on, on the same link, and the
+   page goes on with that FM-1. Synthetic FM-1s only. */
+export async function runDjLossTests() {
+  assert(['localhost', '127.0.0.1'].includes(location.hostname), 'Use a fresh local preview, never a real device');
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'requestMIDIAccess');
+  const A = fm1(1, 'LSDj-AAA', 'FM-1_998'), B = fm1(2, 'LSDj-BBB', 'FM-1_998');
+  const access = new EventTarget();
+  access.inputs = new Map([['a', A.input], ['b', B.input]]); access.outputs = new Map([['a', A.output], ['b', B.output]]);
+  for (const k of ['lsdj-burrito-stage', 'dj-mixer', 'dj-bpm', 'lsdj-burrito-device']) { try { localStorage.removeItem(k); } catch {} }
+  try {
+    Object.defineProperty(navigator, 'requestMIDIAccess', {configurable: true, value: async () => access});
+    await $('connect-btn').onclick();
+    await until(() => $('stage-pick').options.length >= 2, 'both FM-1s listed');
+    document.querySelector('#stage-mode [data-mode="dj"]').click();
+    const [pickA, pickB] = [...document.querySelectorAll('.dj-deck h4 select')];
+    await until(() => ['fm1:out-1', 'fm1:out-2'].every(v => [...pickA.options].some(o => o.value === v)), 'both FM-1s offered to the decks');
+    choose(pickA, 'fm1:out-1'); choose(pickB, 'fm1:out-2');
+    await until(() => djState().decks[0].fx && djState().decks[1].fx, 'each deck read its FM-1\'s effects');
+    /* the FM-1 in use (the page's own link) goes; the other deck is the one that must play on */
+    await until(() => /LSDj-(AAA|BBB)/.test($('device').textContent), `connected: ${$('device').textContent}`);
+    const inUse = /LSDj-AAA/.test($('device').textContent) ? A : B, other = inUse === A ? B : A, oi = other === A ? 0 : 1;
+    [...document.querySelectorAll('.dj-deck')][oi].querySelector('.dj-play').click();
+    await until(() => djState().decks[oi].clock?.running && clocks(other) > 10, 'the other deck plays');
+    other.slow = {[OP.LIVE]: 250, [OP.INFO]: 40};   /* (a busy FM-1: its deck's LIVE still on its way when the other goes) */
+    inUse.input.state = inUse.output.state = 'disconnected';
+    access.inputs.delete(inUse === A ? 'a' : 'b'); access.outputs.delete(inUse === A ? 'a' : 'b');
+    for (const port of [inUse.input, inUse.output]) { const e = new Event('statechange'); e.port = port; access.dispatchEvent(e); }
+    await until(() => new RegExp(other.title).test($('device').textContent), `the page goes on with the other FM-1: ${$('device').textContent}`);
+    const c0 = clocks(other), live0 = other.infos;
+    await sleep(2000);
+    const d = djState().decks[oi];
+    assert(d.key === `out-${other.n}` && d.clock?.running, `the other deck kept its FM-1 and plays: key ${d.key}, running ${d.clock?.running}`);
+    assert(clocks(other) - c0 >= 80, `its clock went on (~96 in 2 s at 120): ${clocks(other) - c0}`);
+    assert(!/went away/.test(document.querySelector('.dj-status').textContent) || !new RegExp(`Deck ${'AB'[oi]}: its FM-1 went away`).test(document.querySelector('.dj-status').textContent),
+      `the other deck was not emptied: ${document.querySelector('.dj-status').textContent}`);
+    return `PASS DJ loss: the FM-1 in use pulled out (deck ${'AB'[1 - oi]}), deck ${'AB'[oi]} played on on its own link (${clocks(other) - c0} clocks in 2 s) and the page went on with its FM-1 (INFO asked ${other.infos - live0} more times)`;
+  } finally {
+    if (descriptor) Object.defineProperty(navigator, 'requestMIDIAccess', descriptor); else delete navigator.requestMIDIAccess;
+  }
 }

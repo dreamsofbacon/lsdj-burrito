@@ -61,11 +61,13 @@ const VIRTUAL = 'the virtual FM-1';
 /* ---------- connect ---------- */
 /* fast: a switch between FM-1s (what the page remembers of the one switched to shows at once); Connect and a
    reconnect read everything */
+/* the deck's FM-1 whose link connectOnce keeps (djLinkFor gives that link out while connecting) */
+let keepKey = null;
 async function connectTo(input, output, how = 'USB', {fast = false} = {}) {
   if (busy || installing() || connecting) return;
   connecting = true;
   try { await connectOnce(input, output, how, fast); }
-  finally { connecting = false; }
+  finally { connecting = false; keepKey = null; }
   drawDevPick(); syncWatchers(); syncHear();
   if (connected && !virtual) scanSoon();   /* (the other FM-1s plugged in, for the list) */
 }
@@ -76,12 +78,20 @@ async function connectOnce(input, output, how, fast) {
   /* (the controllers keep going: those on "the FM-1 in use" move with it, the old one gets 0) */
   stopPoll(); lostAt = 0; missed = 0; lastKey = null;
   if (virtual && how !== VIRTUAL) pauseVirtual();
+  /* an FM-1 the page already talks to (its watcher's link, or its own small link: a DJ deck plays on it): that link
+     becomes the one in use, never closed and made again, so the deck on it carries on (Colin, 2026-11-29: deck A's
+     FM-1 went away, the page went on with deck B's, and deck B dropped too: its link was closed under it, and a new
+     one on its input took its replies) */
+  let keep = null;
+  for (const [d, w] of [...watchers]) if (!keep && d.input === input && d.output === output) { watchers.delete(d); w.mirror?.stop(); keep = w.link; keepKey = portKey(d); }
+  for (const [d, l] of [...padLinks]) if (!keep && d.input === input && d.output === output) { padLinks.delete(d); keep = l; keepKey = portKey(d); }
   for (const d of [...watchers.keys()]) if (d.input === input || d.output === output) unwatch(d);
   for (const d of [...padLinks.keys()]) if (d.input === input || d.output === output) closePadLink(d);
   connected = false; current = null;
   mirror?.stop(); mirror = null;
   showVirtual(how === VIRTUAL);
-  link?.close(); link = new Link(input, output);
+  if (link !== keep) link?.close();
+  link = keep || new Link(input, output);
   try {
     const info = await link.info();
     if (info.protocol !== 1) throw new LinkError(`This page speaks link version 1; the FM-1 speaks ${info.protocol}. Update the page or the firmware.`);
@@ -152,7 +162,9 @@ function lost(message) {
      to the list, and its DJ deck takes it back, by itself. */
   const next = virtual ? null : devices.find(d => !sameDev(d, current) && d.input.state === 'connected' && d.output.state === 'connected');
   const gone = current ? `FM-1 ${fm1No(current)}` : 'The FM-1';
-  current = null; syncWatchers(); drawDevPick();
+  current = null;
+  if (!next) syncWatchers();   /* (going on with next: its watcher's link stays open for connectOnce to keep) */
+  drawDevPick();
   if (next) {
     logEvent(`${gone} went away: carrying on with FM-1 ${fm1No(next)}.`);
     say('device', `${gone} was disconnected: carrying on with FM-1 ${fm1No(next)}. It comes back to the list by itself.`, 'warn');
@@ -288,6 +300,14 @@ function hangLoad(o) {
   if (o.history?.length) parts.push(`its last ${o.history.length} s, oldest first: ${o.history.map(speedSecond).join(' | ')}`);
   return '; ' + parts.join('; ');
 }
+/* 0.9.98-dev.31: what the stall rescue did about a hang (link.js rescueAt), for its Log line ('' before dev.31) */
+function rescueText(x) {
+  if (!x) return '';
+  const done = [x.steps.read && 'read the stuck code', x.steps.hold && 'held CPU1', x.steps.cache && 'cleared the instruction cache', x.steps.stop && 'stopped CPU1'].filter(Boolean);
+  const what = !done.length ? 'the stall rescue never started on it (CPU1 not running, or CPU0 not on one PC)'
+    : `the stall rescue ${done.length > 1 ? `${done.slice(0, -1).join(', ')} and ${done.at(-1)}` : done[0]}${x.stage ? ` (still at step ${x.stage})` : ''}, and none of it freed CPU0`;
+  return `; ${what}; since power-on it had freed ${x.hold + x.touch + x.cache} (${x.hold} by holding CPU1, ${x.touch} by reading, ${x.cache} by clearing the cache) and not freed ${x.fail}; CPU1 last at 0x${x.cpu1Pc.toString(16).toUpperCase().padStart(8, '0')}`;
+}
 /* one second of the speed test (link.js speedFrom), short */
 const speedSecond = s => `interrupts ${s.share}%, sound ${s.audUs} µs, RAM loop ${s.spinUs} µs, screen reads ${s.sramUs} µs, flash reads ${s.flashUs} µs`;
 /* 0.9.98-dev.24: a healthy FM-1's speed test in the Log, the first time this page sees one and then every 10 minutes,
@@ -297,16 +317,19 @@ const speedSaid = new Map(), SPEED_EVERY_MS = 10 * 60 * 1000;
    move (a fresh page logs what it finds once, so an earlier one isn't lost) */
 const rescueSaid = new Map();
 function noteRescue(d, l) {
-  const r = l?.rescue; if (!d || !r) return;
+  if (!d || !l?.rescue) return;
+  /* (0.9.98-dev.31: the ones freed by clearing the instruction cache, kept in the CPU1 word) */
+  const cache = l.cpu1?.cacheFreed ?? 0, r = {...l.rescue, cache, total: l.rescue.total + cache};
   const k = portKey(d), seen = rescueSaid.get(k), was = seen && r.total >= seen.total ? seen : null;   /* (fewer: it restarted, counts from 0) */
   rescueSaid.set(k, r);
   if (was ? r.total === was.total : !r.total) return;
   const hex = `0x${r.pc.toString(16).toUpperCase().padStart(8, '0')}`;
   const last = was && r.fail > was.fail && r.total - was.total === r.fail - was.fail
-    ? `CPU0 stalled at ${hex} and holding CPU1 for 25 ms did not free it (from 0.9.98-dev.30, nor did stopping CPU1): the hang recorder restarts it after 6 s`
+    ? `CPU0 stalled at ${hex} and holding CPU1 for 25 ms did not free it (from 0.9.98-dev.30, nor did stopping CPU1; from dev.31, nor clearing the instruction cache): the hang recorder restarts it after 6 s`
+    : was && r.cache > was.cache ? `CPU0 stalled at ${hex} for ${r.ms} ms and was freed by clearing the instruction cache, without a restart (LSDj kept on CPU1)`
     : `CPU0 stalled at ${hex} for ${r.ms} ms and was freed without a restart (LSDj kept on CPU1)`;
   logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) stall rescue: ${last}. Since power-on: ${r.hold} freed by holding CPU1, `
-    + `${r.touch} by reading the stuck code, ${r.self} freed on their own, ${r.fail} not freed.`);
+    + `${r.touch} by reading the stuck code, ${r.cache} by clearing the instruction cache, ${r.self} freed on their own, ${r.fail} not freed.`);
 }
 /* 0.9.98-dev.29: CPU1 kept running (link.js cpu1From): each time CPU1 stopped and was started again, the FM-1 restarted
    itself for it, or LSDj had to stop, once in the Log (a fresh page: what it finds, once) */
@@ -371,7 +394,7 @@ async function checkRestarts() {
       if (k && !k.running && connected && !virtual && sameDev(d, current)) say('device', `${who}: CPU1 is off (R${k.reason}). Turn it off and on, or the sound may crackle.`, 'warn');
       continue;
     }
-    const what = r.why === 'hang' && c ? `a hang: CPU0 stuck at ${hex(c.pc)} for about 6 s (${c.rets ? `handling link op 0x${(c.rets & 0x3F).toString(16).toUpperCase().padStart(2, '0')}` : 'no link op'}; CPU1 heartbeat ${hex(c.sp)}; P33 timeouts since boot ${c.emu}; main-loop passes in its last 6 s ${c.dbg} (hundreds at most: stuck or starved; hundreds of thousands: it ran without feeding)${hangLoad(c.load)}; after ${Math.round(c.uptimeMs / 1000)} s running; crash ${c.count} since power-on)`
+    const what = r.why === 'hang' && c ? `a hang: CPU0 stuck at ${hex(c.pc)} for about 6 s (${c.rets ? `handling link op 0x${(c.rets & 0x3F).toString(16).toUpperCase().padStart(2, '0')}` : 'no link op'}; CPU1 heartbeat ${hex(c.sp)}; P33 timeouts since boot ${c.emu}; main-loop passes in its last 6 s ${c.dbg} (hundreds at most: stuck or starved; hundreds of thousands: it ran without feeding)${hangLoad(c.load)}${rescueText(c.rescue)}; after ${Math.round(c.uptimeMs / 1000)} s running; crash ${c.count} since power-on)`
       : r.why === 'crash' && c ? `a crash at ${hex(c.pc)} (vector ${c.vec}, return ${hex(c.rets)}, after ${Math.round(c.uptimeMs / 1000)} s running; crash ${c.count} since power-on${c.early ? `, ${c.early} right after start` : ''}; emu ${hex(c.emu)} dbg ${hex(c.dbg)}); ${cause.text}`
       : cause.text;
     const text = `${who} restarted by itself: ${what}${cpuText}. If its CPU meter shows R0 or R1, LSDj runs on CPU0 now (the sound may crackle) until it's turned off and on.`;
@@ -1486,7 +1509,7 @@ function djLinkFor(key) {
   if (key == null) return null;
   /* not while the page connects: a Link made now on that FM-1's input takes its replies from the one being connected
      (current is set only once INFO answers), and Connect said "did not answer" with the cable fine (Colin's Log) */
-  if (connecting) return null;
+  if (connecting) return keepKey === key ? link : null;   /* (a link kept, not made again: no replies taken) */
   if (key === curKey() && !virtual) return connected ? link : null;
   const d = devices.find(x => portKey(x) === key);
   if (!d) return null;
