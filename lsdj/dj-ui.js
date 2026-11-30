@@ -1797,7 +1797,7 @@ export function mountDj(box) {
     const warn = el('p', {className: 'dj-warn', role: 'status', hidden: true});
     const keyChip = el('span', {className: 'dj-key', hidden: true, role: 'status'});   /* the song's key (deckSong) */
     const presets = el('div', {className: 'dj-presets', hidden: true, role: 'group', ariaLabel: `Deck ${NAMES[d.i]} presets`});   /* (drawPresets) */
-    const box = el('section', {className: 'dj-deck', ariaLabel: `Deck ${NAMES[d.i]}`}, el('h4', {className: 'dj-deck-head'},
+    const box = el('section', {className: `dj-deck dj-deck-${d.i ? 'b' : 'a'}`, ariaLabel: `Deck ${NAMES[d.i]}`}, el('h4', {className: 'dj-deck-head'},
       el('span', {className: 'dj-deck-id', title: `Deck ${NAMES[d.i]}`}, el('span', {className: 'sr-only', textContent: 'Deck '}), NAMES[d.i]), pick, chip, keyChip), warn, presets, body);
     /* the crate (crate-ui.js): a card dropped here loads onto this deck; meanwhile a cover with its progress */
     const loadText = el('span'), loadBar = el('progress', {value: 0, max: 1, hidden: true});
@@ -1833,9 +1833,11 @@ export function mountDj(box) {
       el('label', {className: 'hint', title: 'Each deck\'s effects: drawers that open from the outer edges, or columns always open'}, 'FX ', fxViews),
       el('label', {className: 'hint', title: 'The DJ layout\'s own colours: its background and the master and mixer. FM-1 decks keep their FM-1\'s theme.'}, 'DJ colours ', themePick)),
     el('section', {className: 'dj-master', ariaLabel: 'Master tempo'}),
+    /* the crate in the grid (0.9.98-dev.32, Colin): on a wide screen a band right under the two decks' screens
+       (index.html, the DJ layout's rows); on a phone at the bottom as before */
     el('div', {className: `dj-grid${fxView === 'columns' ? ' fx-columns' : ''}`}, fxBox(decks[0]), deckA, el('section', {className: 'dj-mixer', ariaLabel: 'Mixer'}), deckB, fxBox(decks[1]),
-      decks[0].ui.fxTab, decks[1].ui.fxTab),
-    crateBox = el('section', {className: 'dj-crate', ariaLabel: 'Crate'}),
+      decks[0].ui.fxTab, decks[1].ui.fxTab,
+      crateBox = el('section', {className: 'dj-crate', ariaLabel: 'Crate'})),
   );
   void mountCrate(crateBox);
   if (mixer.inId) setMixerIn(mixer.inId);

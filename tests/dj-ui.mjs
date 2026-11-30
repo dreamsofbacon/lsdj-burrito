@@ -452,6 +452,8 @@ export async function runDjUiTests() {
     // 4a'. the jog wheel: turned clockwise, deck A runs faster while it turns, then back; anticlockwise, slower
     location.hash = '#live-sec'; await sleep(300);   /* (shown: the wheel has a size) */
     const deckA0 = djState().decks[0], jogA = [...document.querySelectorAll('.dj-deck')][0].querySelector('.dj-jogwheel');
+    /* (0.9.98-dev.32: the wide layout shows the phone's compact row, no wheel: shown here a moment, its nudge still checked) */
+    jogA.style.display = 'grid'; jogA.style.width = '240px';
     const jr = jogA.getBoundingClientRect(), jx = jr.left + jr.width / 2, jy = jr.top + jr.height / 2, rad = jr.width * 0.4;
     const jogAt = deg => ({clientX: jx + rad * Math.cos(deg * Math.PI / 180), clientY: jy + rad * Math.sin(deg * Math.PI / 180), pointerId: 1, bubbles: true});
     jogA.dispatchEvent(new PointerEvent('pointerdown', jogAt(-90)));
@@ -469,6 +471,7 @@ export async function runDjUiTests() {
       for (let i = 0; i < 12; i++) { await new Promise(r => requestAnimationFrame(r)); turns.push(turnOfJog(jogA)); }
       const moves = turns.slice(1).filter((v, i) => v !== turns[i]).length;
       assert(moves >= 9, `deck A's jog turns every frame: ${moves} of 11 frames moved (${turns.map(v => v.toFixed(1)).join(' ')})`); }
+    jogA.style.display = jogA.style.width = '';
 
     // 4a''. stopped on the FM-1 itself: once A's FM-1 has played and then says twice running that nothing plays,
     // the page stops deck A too (the jog and beat lights with it); while it plays, nothing changes
@@ -813,7 +816,7 @@ export async function runDjUiTests() {
     //    to it). Never the browser's confirm() (it stops the page, and B's clock: Colin's test): Load asks on the card,
     //    held it loads at once. ON A on the card and the deck's cartridge chip; Songs: straight into a chosen song;
     //    search; ✕ asks on the card; Grab B copies B's songs while it plays
-    try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-sort', 'dj-crate-open']) localStorage.removeItem(k); } catch {}
+    try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-sort', 'dj-crate-open', 'dj-crate-shown']) localStorage.removeItem(k); } catch {}
     choose(pickA, 'fm1:out-1');
     await until(() => djState().decks[0].fx, 'deck A on FM-1 A again');
     const dB = djState().decks[1];
@@ -929,7 +932,7 @@ export async function runDjUiTests() {
       await until(() => !card(), 'removed');
       assert(confirmed === 0, `the browser's confirm() never used: ${confirmed}`);
     } finally { window.confirm = realConfirm; B.output.send = bSend; }
-    try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-open']) localStorage.removeItem(k); } catch {}
+    try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-open', 'dj-crate-shown']) localStorage.removeItem(k); } catch {}
 
     // 9. deck B's FM-1 drops off USB while playing and comes back: the deck empties, then takes it back by itself,
     //    playing again; both are in the Log
