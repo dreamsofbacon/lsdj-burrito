@@ -1894,6 +1894,10 @@ export function djShown(on) {
 }
 /* the FM-1s plugged in changed: the choices follow; a deck whose FM-1 went away is emptied */
 let seenFm1s = new Map();   /* key -> {title, fw, crc}: what each FM-1 in the list last said, for knowing it again */
+/* the FM-1s in the list before this change (2026-11-29, Colin's Log: one FM-1 pulled out, Windows named the other's
+   ports again in the same moment, and the new ports were already in the list when its deck emptied, so it never took
+   them back): a deck's FM-1 is looked for among the ports that weren't there before it went */
+let prevKeys = new Set();
 export function djDevicesChanged() {
   fwCache.clear();
   const list = hooks.devices();
@@ -1901,7 +1905,7 @@ export function djDevicesChanged() {
      and Sync included, so it takes it back by itself when it's found again (until another is chosen here) */
   for (const d of decks) if (d.kind === 'fm1' && !list.some(x => x.key === d.key)) {
     const was = seenFm1s.get(d.key);
-    d.gone = {key: d.key, playing: !!d.clock?.running, synced: !!d.synced, others: new Set(list.map(x => x.key)),
+    d.gone = {key: d.key, playing: !!d.clock?.running, synced: !!d.synced, others: new Set([...prevKeys].filter(k => k !== d.key)),
       info: was && {title: was.title, firmware: was.fw, saveCrc: was.crc}};
     logEvent(`Deck ${NAMES[d.i]}: its FM-1 (${d.key}) went away${d.gone.playing ? ' while playing' : ''}.`);
     showStatus(`Deck ${NAMES[d.i]}: its FM-1 went away. It comes back to this deck by itself when it's found again.`);
@@ -1928,6 +1932,7 @@ export function djDevicesChanged() {
     });
   }
   for (const x of list) seenFm1s.set(x.key, {title: x.title, fw: x.fw, crc: x.crc});
+  prevKeys = new Set(list.map(x => x.key));
   /* a search that found the same FM-1s and ports (it runs on every port change): nothing to redraw */
   const seen = JSON.stringify([list.map(x => [x.key, x.label, x.fw]), mixerPorts().outs.map(p => p.id), decks.map(d => d.key)]);
   if (seen === lastSeen) return;

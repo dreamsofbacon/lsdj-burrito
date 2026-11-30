@@ -477,7 +477,7 @@ export class Link {
     /* (0.9.98-dev.23: words 13-17, the record's psr and ETM trace; a hang's load figures in them) */
     /* (0.9.98-dev.24: words 18-25, a hang's last 8 seconds of load and speed test, oldest first -> load.history) */
     /* (0.9.98-dev.31: words 26-27, the stall rescue at a hang -> crash.rescue: rescueAt) */
-    if (![11, 12, 17, 25, 27].some(n => r.data.length === 1 + 4 * n)) throw new LinkError('Invalid restart information from the FM-1.');
+    if (![11, 12, 17, 25, 27, 29].some(n => r.data.length === 1 + 4 * n)) throw new LinkError('Invalid restart information from the FM-1.');
     const w = Array.from({length: (r.data.length - 1) / 4}, (_, i) => rd32(r.data, 1 + 4 * i));
     const [count, vec, pc, rets, emu, dbg, sp, uptimeMs, early, p3, rst, c1, psr, e0, e1, e2, e3] = w;
     const load = vec === 254 && psr != null ? {share: psr / 10, scanUs: Math.round((e0 & 0xFFFF) / 24), audUs: Math.round((e0 >>> 16) / 24),
@@ -485,7 +485,7 @@ export class Link {
       history: w.length >= 25 ? w.slice(17, 25).map(speedFrom).filter(Boolean) : null} : null;
     const cpu1 = c1 == null ? null : {running: !!(c1 & 1), reason: c1 >> 8 & 255, tries: c1 >> 16 & 255, guard: !!(c1 >> 24 & 1), p33: c1 >>> 25};   /* (p33: P33 timeouts since boot, at most 127) */
     /* (0.9.98-dev.20: 3 a hang, the hang recorder's: CPU0 stuck about 6 s; the record's vector 254, rets the link op) */
-    const rescue = vec === 254 && w.length >= 27 ? rescueAt(w[25], w[26]) : null;
+    const rescue = vec === 254 && w.length >= 27 ? rescueAt(w[25], w[26], w[27], w[28]) : null;
     return {why: [null, 'crash', 'watchdog', 'hang'][r.data[0]] ?? null, crash: count ? {count, vec, pc, rets, emu, dbg, sp, uptimeMs, early, load, rescue} : null, p3, rst, cpu1};
   }
   /* 0.9.98-dev.6, the presets (firmware/lsdj_presets.h, lsdj/presets.js); INFO's presets says the FM-1 has them.
@@ -549,9 +549,13 @@ export function cpu1From(w, pc, ago) {
 /* 0.9.98-dev.31, the stall rescue at a hang (firmware board.c hang_check; RESTART's words 26-27) -> {steps (the last
    stall's: read the stuck code, held CPU1, cleared the instruction cache, stopped CPU1), stage (0 none running, 1..4),
    since power-on: fail (not freed), cache, hold, touch (freed by each; 63 at most), cpu1Pc (CPU1's last branch then)} */
-export function rescueAt(r, pc) {
+/* (0.9.98-dev.32, words 28-29: the last stall's pc, stalls started since power-on, stuck again while held (restuck),
+   and how long before the hang the last one started (agoMs, 10 ms steps; null: none, or 41 s or more); null before) */
+export function rescueAt(r, pc, lastPc, more) {
   return {steps: {read: !!(r & 1), hold: !!(r & 2), cache: !!(r & 4), stop: !!(r & 8)}, stage: r >>> 4 & 7,
-    fail: r >>> 8 & 63, cache: r >>> 14 & 63, hold: r >>> 20 & 63, touch: r >>> 26 & 63, cpu1Pc: pc >>> 0};
+    fail: r >>> 8 & 63, cache: r >>> 14 & 63, hold: r >>> 20 & 63, touch: r >>> 26 & 63, cpu1Pc: pc >>> 0,
+    lastPc: lastPc == null ? null : lastPc >>> 0, stalls: more == null ? null : more & 4095, restuck: more == null ? null : more >>> 12 & 255,
+    agoMs: more == null || (more >>> 20) === 4095 ? null : (more >>> 20) * 10};
 }
 
 /* 0.9.98-dev.28, why LSDj last stopped (firmware lsdj_stopwhy.h; LIVE after the stall rescue) -> {why: 'quiet' (the MIDI

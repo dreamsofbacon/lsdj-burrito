@@ -1181,3 +1181,42 @@ export async function runDjLossTests() {
     if (descriptor) Object.defineProperty(navigator, 'requestMIDIAccess', descriptor); else delete navigator.requestMIDIAccess;
   }
 }
+
+/* The same, with Windows naming the other FM-1's ports again in that moment (Colin's Log, 2026-11-29: "3 - Felucca"
+   became "Felucca"): its deck takes it back on the new ports by itself and plays on. Synthetic FM-1s only. */
+export async function runDjRenameTests() {
+  assert(['localhost', '127.0.0.1'].includes(location.hostname), 'Use a fresh local preview, never a real device');
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'requestMIDIAccess');
+  const A = fm1(1, 'LSDj-AAA', 'FM-1_998'), B = fm1(2, 'LSDj-BBB', 'FM-1_998');
+  const access = new EventTarget();
+  access.inputs = new Map([['a', A.input], ['b', B.input]]); access.outputs = new Map([['a', A.output], ['b', B.output]]);
+  for (const k of ['lsdj-burrito-stage', 'dj-mixer', 'dj-bpm', 'lsdj-burrito-device']) { try { localStorage.removeItem(k); } catch {} }
+  const fire = port => { const e = new Event('statechange'); e.port = port; access.dispatchEvent(e); };
+  try {
+    Object.defineProperty(navigator, 'requestMIDIAccess', {configurable: true, value: async () => access});
+    await $('connect-btn').onclick();
+    await until(() => $('stage-pick').options.length >= 2, 'both FM-1s listed');
+    document.querySelector('#stage-mode [data-mode="dj"]').click();
+    const [pickA, pickB] = [...document.querySelectorAll('.dj-deck h4 select')];
+    await until(() => ['fm1:out-1', 'fm1:out-2'].every(v => [...pickA.options].some(o => o.value === v)), 'both FM-1s offered to the decks');
+    choose(pickA, 'fm1:out-1'); choose(pickB, 'fm1:out-2');
+    await until(() => djState().decks[0].fx && djState().decks[1].fx, 'each deck read its FM-1\'s effects');
+    await until(() => /LSDj-(AAA|BBB)/.test($('device').textContent), `connected: ${$('device').textContent}`);
+    const inUse = /LSDj-AAA/.test($('device').textContent) ? A : B, other = inUse === A ? B : A, oi = other === A ? 0 : 1;
+    [...document.querySelectorAll('.dj-deck')][oi].querySelector('.dj-play').click();
+    await until(() => djState().decks[oi].clock?.running && clocks(other) > 10, 'the other deck plays');
+    /* the one in use pulled out; the other's ports gone and back at once under new ids (its replies on the new input) */
+    const oldIn = other.input, oldOut = other.output;
+    inUse.input.state = inUse.output.state = oldIn.state = oldOut.state = 'disconnected';
+    const newIn = Object.assign(new EventTarget(), {id: `in-${other.n}r`, name: 'FM-1', state: 'connected', onmidimessage: null});
+    const newOut = {...oldOut, id: `out-${other.n}r`, state: 'connected', send: oldOut.send};
+    other.input = newIn; other.output = newOut;
+    access.inputs = new Map([['r', newIn]]); access.outputs = new Map([['r', newOut]]);
+    for (const p of [inUse.input, inUse.output, oldIn, oldOut, newIn, newOut]) fire(p);
+    await until(() => djState().decks[oi].key === `out-${other.n}r`, () => `its deck takes the FM-1 back on its new ports: deck key ${djState().decks[oi].key}`, 15000);
+    await until(() => djState().decks[oi].clock?.running, 'and plays again (from the next bar)', 8000);
+    return `PASS DJ rename: the FM-1 in use pulled out and the other's ports named again at once: deck ${'AB'[oi]} took its FM-1 back on out-${other.n}r and plays`;
+  } finally {
+    if (descriptor) Object.defineProperty(navigator, 'requestMIDIAccess', descriptor); else delete navigator.requestMIDIAccess;
+  }
+}

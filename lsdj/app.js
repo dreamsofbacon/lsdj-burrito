@@ -307,7 +307,9 @@ function rescueText(x) {
   const done = [x.steps.read && 'read the stuck code', x.steps.hold && 'held CPU1', x.steps.cache && 'cleared the instruction cache', x.steps.stop && 'stopped CPU1'].filter(Boolean);
   const what = !done.length ? 'the stall rescue never started on it (CPU1 not running, or CPU0 not on one PC)'
     : `the stall rescue ${done.length > 1 ? `${done.slice(0, -1).join(', ')} and ${done.at(-1)}` : done[0]}${x.stage ? ` (still at step ${x.stage})` : ''}, and none of it freed CPU0`;
-  return `; ${what}; since power-on it had freed ${x.hold + x.touch + x.cache} (${x.hold} by holding CPU1, ${x.touch} by reading, ${x.cache} by clearing the cache) and not freed ${x.fail}; CPU1 last at 0x${x.cpu1Pc.toString(16).toUpperCase().padStart(8, '0')}`;
+  const h = v => `0x${v.toString(16).toUpperCase().padStart(8, '0')}`;
+  const more = x.stalls == null ? '' : `; the last stall it started was at ${h(x.lastPc)}${x.agoMs == null ? '' : `, ${(x.agoMs / 1000).toFixed(2)} s before the hang`}; ${x.stalls} stalls started since power-on, ${x.restuck} stuck again while CPU1 was held`;
+  return `; ${what}; since power-on it had freed ${x.hold + x.touch + x.cache} (${x.hold} by holding CPU1, ${x.touch} by reading, ${x.cache} by clearing the cache) and not freed ${x.fail}; CPU1 last at ${h(x.cpu1Pc)}${more}`;
 }
 /* one second of the speed test (link.js speedFrom), short */
 const speedSecond = s => `interrupts ${s.share}%, sound ${s.audUs} µs, RAM loop ${s.spinUs} µs, screen reads ${s.sramUs} µs, flash reads ${s.flashUs} µs`;
@@ -1462,7 +1464,7 @@ async function exclusive(fn) {
 function sentSav(bytes, name) { if (!virtual && current) rememberSav(portKey(current), name, crc32(bytes)); }
 /* the songs an FM-1 holds, backed up in this browser before new ones are sent (backups.js; the last 5 per FM-1).
    A backup that can't be read stops the send: nothing is sent. quickOnly: a DJ load, only where it takes seconds */
-const fm1Name = d => virtual ? 'The virtual FM-1' : d ? `FM-1 ${fm1No(d)}` : 'The FM-1';
+const fm1Name = d => virtual ? 'The virtual FM-1' : d && fm1No(d) ? `FM-1 ${fm1No(d)}` : 'The FM-1';   /* (one gone from the list has no number: not 'FM-1 0') */
 async function backupFirst(l, d, {quickOnly = false, progress} = {}) {
   try { await backupSongs(l, fm1Name(d), {quickOnly, progress, log: logEvent}); }
   catch (e) { throw new LinkError(`The songs on ${fm1Name(d)} couldn't be backed up first (${e.message}). Nothing was sent.`); }
