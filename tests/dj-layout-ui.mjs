@@ -24,15 +24,22 @@ export async function runDjLayoutTests() {
   const z = +(getComputedStyle(document.body).getPropertyValue('--stagez') || 1) || 1;
   const size = () => { const r = $('.dj-deck-a .dj-view-box').getBoundingClientRect(); return `${Math.round(r.width / z)}×${Math.round(r.height / z)}`; };
   assert(size() === '320×288', `the screen a fixed 2×: ${size()}`);
+  /* never a scroll bar on a deck (Colin, 2026-11-30): nothing overflows it, and it can't scroll */
+  const noScroll = when => { for (const b of document.querySelectorAll('#dj-root .dj-deck')) {
+    const cs = getComputedStyle(b);
+    assert(b.scrollHeight <= b.clientHeight + 1 && !/auto|scroll/.test(cs.overflowY), `${when}: deck ${b.className} overflows (${b.scrollHeight} > ${b.clientHeight}, overflow-y ${cs.overflowY})`);
+  } };
   const jog = () => shown('.dj-deck-a .dj-jogwheel');
   const compact = () => !jog() && shown('.dj-deck-a .dj-play') && shown('.dj-deck-a .dj-sync') && shown('.dj-deck-a .dj-cue');
   /* at the bottom, after the decks; closed by default, the jog there */
   assert(crate.parentElement === $('.dj-grid').parentElement && crate.compareDocumentPosition($('.dj-grid')) & Node.DOCUMENT_POSITION_PRECEDING, 'the crate after the decks');
   assert(!crate.classList.contains('open') && jog(), 'closed by default, the jog wheel shown');
+  noScroll('closed');
   /* open: the compact row; closed again: the jog */
   $('.crate-toggle').click(); await sleep(100);
   assert(crate.classList.contains('open') && compact(), 'open: the compact row, no jog');
   assert(size() === '320×288', `crate open: the screen still ${size()}`);
+  noScroll('crate open');
   $('.crate-toggle').click(); await sleep(100);
   assert(jog(), 'closed: the jog wheel back');
   $('.crate-toggle').click(); await sleep(100);
@@ -42,14 +49,24 @@ export async function runDjLayoutTests() {
   const r = crate.getBoundingClientRect();
   assert(crate.classList.contains('full') && getComputedStyle(crate).position === 'fixed' && r.width > innerWidth * 0.9 && r.height > innerHeight * 0.9, `full screen: ${JSON.stringify(r)}`);
   assert(jog(), 'full screen: the decks keep the jog');
+  noScroll('full screen');
   document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); await sleep(100);
   assert(!crate.classList.contains('full') && full.textContent === 'Full screen' && compact(), 'Esc: back at the bottom, the compact row');
   /* its own window (popout.js): the jog back; then back */
   crate.querySelector('.crate-pop').click();
   await until(() => document.body.classList.contains('pop-dj-crate') && crate.ownerDocument !== document, 'the crate in its own window');
   assert(jog(), 'popped out: the decks keep the jog');
+  noScroll('popped out');
   crate.querySelector('.crate-pop').click();
   await until(() => !document.body.classList.contains('pop-dj-crate') && crate.ownerDocument === document && crate.isConnected, 'the crate back at the bottom');
+  /* a deck too short for its controls even with the jog at its smallest: the compact row, never a scroll bar; tall again: the jog */
+  $('.crate-toggle').click(); await sleep(100);
+  const deckA = $('.dj-deck-a'), was = deckA.style.maxHeight;
+  deckA.style.maxHeight = '560px'; await sleep(150);
+  assert(deckA.classList.contains('compact') && compact(), 'a short deck: the compact row');
+  noScroll('a short deck');
+  deckA.style.maxHeight = was; await sleep(150);
+  assert(!deckA.classList.contains('compact') && jog(), 'tall again: the jog back');
   try { localStorage.removeItem('dj-crate-open'); } catch {}
-  return 'PASS DJ crate (wide): the screen a fixed 320×288 (crate open or closed); at the bottom after the decks, closed by default; open: the compact row, closed: the jog; Full screen and its own window keep the jog; Esc and back';
+  return 'PASS DJ crate (wide): no deck ever scrolls (closed, open, full screen, popped out, a short deck: the compact row); the screen a fixed 320×288 (crate open or closed); at the bottom after the decks, closed by default; open: the compact row, closed: the jog; Full screen and its own window keep the jog; Esc and back';
 }

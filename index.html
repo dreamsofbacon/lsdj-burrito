@@ -1014,7 +1014,8 @@ body:not(.connected) .pop-body{opacity:.5;pointer-events:none}
   /* full screen: the console fills the stage; the screen or rows box takes the height left (one size for both) */
   body.perform.dj #dj-root{flex:1;min-height:0;display:flex;flex-direction:column}
   body.perform.dj .dj-grid{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
-  body.perform.dj .dj-deck{min-height:0;overflow:hidden auto;scrollbar-width:thin}   /* (the Log and the crate both open: it scrolls, never covers) */
+  body.perform.dj .dj-deck{min-height:0;overflow:hidden;scrollbar-width:none}   /* (never a scroll bar, Colin: the jog shrinks, then the compact row, dj-ui.js fitDeck) */
+  body.perform.dj .dj-deck::-webkit-scrollbar{display:none}
   body.perform.dj .dj-mixer{min-height:0;overflow:auto;scrollbar-width:thin}   /* (the strips give way down to their least, then it scrolls: nothing overlaps) */
   body.perform.dj .dj-strips{min-height:190px}
   body.perform.dj .dj-master{flex:none}   /* (the knob, its labels and a meter that still reads) */
@@ -1023,7 +1024,7 @@ body:not(.connected) .pop-body{opacity:.5;pointer-events:none}
   body.perform.dj .dj-mixer::-webkit-scrollbar-thumb{background:#fff3;border-radius:3px}
   body.perform.dj .dj-top-panel{flex:1 1 0;grid-template-rows:minmax(0,1fr);min-height:118px}   /* (the screen and SCREEN / ROWS: under that they ran into the channel buttons; the deck scrolls instead) */
   body.perform.dj .dj-view-area{height:auto;flex:1 1 0;min-height:90px}
-  body.perform.dj .dj-deck-mid{height:auto;flex:1 1 0;min-height:212px}   /* (PLAY / STOP's label clear of the row below) */
+  body.perform.dj .dj-deck-mid{height:auto;flex:1 1 0;min-height:150px}   /* (the jog's smallest; under it the compact row, fitDeck) */
   body.perform.dj .dj-crate{flex:none;position:relative}
   /* full screen: the cards take their own room above the crate's bar and the decks give way (their screens first):
      drawn over the decks, they covered PLAY / STOP, CUE and the jog (Colin's DJ test, 2026-11-17) */
@@ -1394,11 +1395,13 @@ body.popped .crate-toggle{display:none}
 }
 #dj-root .dj-crate.full{position:fixed;inset:10px;flex-direction:column}   /* (over Perform's own crate rules) */
 #dj-root .dj-crate.full .crate-body{display:block;max-height:none;margin:6px 0 0}
-/* While the crate is open at the bottom (not full screen, not in its own window): the decks take the phone's compact
-   row (CUE, PLAY, SYNC, the tempo) in place of the jog wheel and tempo fader, to make room (Colin). Closed: the jog back. */
+/* The phone's compact row (CUE, PLAY, SYNC, the tempo) in place of the jog wheel and tempo fader (Colin):
+   - while the crate is open at the bottom (not full screen, not in its own window), to make room; closed: the jog back;
+   - on a deck whose controls don't fit its height with the jog at its smallest (.compact, dj-ui.js fitDeck).
+   The decks never scroll and never show a scroll bar: the jog gives way first, then this row. */
 @media (min-width:961px){
-  body:not(.pop-dj-crate):has(#dj-root .dj-crate.open:not(.full)) #dj-root{
-    & .dj-deck .dj-jogwheel,& .dj-deck .dj-range,& .dj-deck .dj-pitch-wrap,& .dj-deck .dj-cue-row,& .dj-deck .dj-round-wrap .dj-small{display:none}
+  :is(#dj-root .dj-deck.compact,body:not(.pop-dj-crate):has(#dj-root .dj-crate.open:not(.full)) #dj-root .dj-deck){
+    & .dj-jogwheel,& .dj-range,& .dj-pitch-wrap,& .dj-cue-row,& .dj-round-wrap .dj-small{display:none}
     & .dj-deck-mid{display:flex;align-items:center;justify-content:space-between;gap:8px;height:auto;min-height:0;flex:none;container-type:normal}
     & .dj-left{flex-direction:row;align-items:center;gap:8px}
     & .dj-round{width:54px;height:54px}

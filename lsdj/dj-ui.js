@@ -877,6 +877,14 @@ async function deckTheme(d, l) {
     if (d.kind === 'fm1' && hooks.linkFor(d.key) === l) paintDeck(d, colours ? pageColours(colours) : null);
   } catch { /* the colours stay as they are */ }
 }
+/* the compact row (index.html: .dj-deck.compact) only when the controls don't fit with the jog at its smallest; tried
+   without it each time (in one go, before the page is drawn: nothing flickers) */
+function fitDeck(box) {
+  if (!box.isConnected) return;
+  box.classList.remove('compact');
+  if (box.scrollHeight > box.clientHeight + 1) box.classList.add('compact');
+}
+
 function paintDeck(d, vars) {
   const box = d.ui?.box;
   if (!box) return;
@@ -1807,6 +1815,13 @@ export function mountDj(box) {
     box.ondragleave = () => box.classList.remove('drop');
     box.ondrop = e => { box.classList.remove('drop'); dropOnDeck(e, d.i); };
     d.ui = {pick, body, screen, box, warn, loadEl, loadText, loadBar, chip, keyChip, presets};
+    /* never a scroll bar (Colin, 2026-11-30): the jog shrinks to its smallest first (index.html), then the deck
+       takes the compact row; checked when the deck's size, its controls (drawDeck) or its strips change */
+    const fit = () => fitDeck(box);
+    new ResizeObserver(fit).observe(box);
+    const mo = new MutationObserver(fit);
+    mo.observe(body, {childList: true});
+    for (const e of [warn, presets]) mo.observe(e, {attributes: true, attributeFilter: ['hidden']});
     return box;
   };
   const themePick = sel([['page', 'Page colours'], ...THEMES.map((n, i) => [String(i), n]).filter(([i]) => THEME_COLOURS[+i])], djTheme,
