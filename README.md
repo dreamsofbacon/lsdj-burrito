@@ -24,6 +24,115 @@ availability, not device presence or permission. ROM preparation/download still
 work on secure browsers without Web MIDI; emulator support has its own WebGL,
 WebAssembly and audio requirements below.
 
+## Using the FM-1 with a DAW
+
+A DAW can clock the FM-1, automate its effects and play notes into LSDj over plain
+MIDI. It doesn't need this page or a plugin. The page's SysEx features (live screen,
+saves, installs, presets) stay on the page, because most DAWs don't pass SysEx.
+
+**One program per port.** On Windows a MIDI port is usually open in one program
+at a time. Close this page (or the desktop app) while the DAW has the FM-1 open,
+and the other way round.
+
+### 1. Clock and transport
+
+In the DAW, turn on **MIDI clock out** (and Start/Stop, or "song position") for
+the FM-1's port (USB, shown as *Felucca*), or for the MIDI interface wired to its
+TRS MIDI in.
+
+On the FM-1: **GLO › MIDI**
+- **CLOCK IN** = ALL (or USB / TRS, whichever the DAW uses).
+- **TRANSPORT** = ON: the DAW's play and stop start and stop LSDj.
+- **SYNC DELAY** = 50 MS (see timing below).
+
+LSDj's PROJECT › SYNC can stay on **KEYBD**. A MIDI Start switches it to MIDI for
+the clock, and after Stop it goes back to KEYBD, so note mode keeps working
+between takes (FM-1 0.9.97 and newer).
+
+### 2. Timing: line the FM-1 up with the DAW
+
+The FM-1 plays each clock tick **SYNC DELAY** later (100, 75 or 50 ms), so the
+sound buffer never runs short. Use 50 ms, then do one of these:
+- Send the clock early: the DAW's MIDI clock or sync delay/offset for that port, at
+  about −50 ms plus your audio input latency.
+- Or record as it is and slide the FM-1's audio earlier by the same amount.
+
+Check with a click: record a few bars of a kick on every beat and line it up with
+the grid once. The offset stays the same after that.
+
+### 3. Recording the sound
+
+Record the FM-1's **USB audio** or its line out. Set **USB AUDIO = FULL** (FM-1
+settings, or the page's Settings tab) so the USB sound isn't turned down by the
+MASTER knob.
+
+### 4. Automating effects with CCs
+
+On the FM-1, **GLO › MIDI › CC FX = CH N** listens on four MIDI channels in a row:
+- **N** = PU1
+- **N+1** = PU2
+- **N+2** = WAV
+- **N+3** = NOI
+
+For example, CH 1 means channels 1–4.
+
+**Per channel** (send on that channel's MIDI channel):
+
+| CC | Effect | Values |
+|---|---|---|
+| 70 | FILTER type | 0–21 off, 22–42 LP, 43–63 HP, 64–85 BP, 86–106 notch, 107–127 LP 24 dB |
+| 71 | RESO | 0–127 (turns LP on if the filter is off) |
+| 74 | CUTOFF | 0–127 (turns LP on if the filter is off) |
+| 72 | LFO RATE | 0–63 free, 64–127 tempo-synced |
+| 73 | LFO DEPTH | 0–127 |
+| 82 | LFO SHAPE | 0–25 sine, 26–51 triangle, 52–76 square, 77–102 saw, 103–127 random |
+| 83 | LFO TO | 0–42 cutoff, 43–85 volume, 86–127 pan |
+| 75 | DRIVE | 0–127 |
+| 78 | WARM | 0–127 |
+| 79 | DISTORT type | 0–31 soft, 32–63 hard, 64–95 fold, 96–127 fuzz |
+| 76 | CRUSH | 0–127 |
+| 77 | DECIMATE | 0–127 |
+| 91 | ECHO SEND | 0–127 |
+| 92 | REVERB SEND | 0–127 |
+| 80 | CHANNEL FX | 64+ on, below 64 off |
+| 81 | MUTE | 64+ muted |
+
+**Shared effects** (send on any of the four channels):
+
+| CC | Effect | Values |
+|---|---|---|
+| 12 | ECHO TIME | free: 0–127; synced: 12 note values from 1/32 to 1/2 |
+| 13 | ECHO FEEDBACK | 0–127 |
+| 14 | ECHO MIX | 0–127 |
+| 15 | ECHO TONE | 0–127 (64 flat) |
+| 16 | ECHO WOBBLE | 0–127 |
+| 17 | ECHO SYNC | 64+ on |
+| 18 | ECHO MODE | 64+ ping-pong |
+| 19 | FREEZE | 64+ on |
+| 20 | COMPRESSOR | 0–127 |
+| 21 | REVERB MIX | 0–127 |
+| 22 | REVERB SIZE | 0–127 |
+| 23 | REVERB TONE | 0–127 |
+
+Some types added in 0.9.98 can only be picked on the FM-1 or the page, not by CC:
+the phaser and vowel filters, the newer distortions and the LFO gate shapes. CCs 70,
+79 and 82 keep the older choices, so a song's automation always sounds the same.
+
+**Recording your knob moves:** **CC OUT = ON** (settings, FX+LIGHTS) makes the FM-1's FX knobs
+send these CCs too. Record-arm a MIDI track from the FM-1's port, and the DAW records
+the moves to play back later. **SHOW CC** (on by default) shows incoming CCs on the
+FM-1's screen like a knob turn.
+
+### 5. Notes and song cues
+
+- **NOTE IN** = ALL or CH 1–16: DAW notes play LSDj like the FM-1's keys in note mode
+  (LSDj SYNC = KEYBD). This works while LSDj isn't being clocked: entering notes,
+  or between takes.
+- **PC CUE** = ON: a program change *n* (any channel) cues song row *n*, which plays
+  when the current phrase ends. While stopped, it sets the row play starts from.
+  The FM-1's screen shows `CUE ROW nn` (hex, so program change 16 is row 10).
+  This is handy for arranging from the DAW timeline.
+
 ## Master and channel effects (FM-1_977 and newer)
 
 Effects shows a **Master** box first: the MASTER page (on the FM-1, tapping FX opens
