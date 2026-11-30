@@ -614,23 +614,22 @@ export async function mountCrate(box) {
     if (l.scrollWidth > l.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { l.scrollLeft += e.deltaY; e.preventDefault(); }
   }});
   statusEl = el('p', {className: 'hint crate-status', role: 'status'});
-  /* a tray: the bar always there, the cards opened from it; open (the default, 0.9.98-dev.32: Colin wants it under
-     the screens at once) or not, kept in this browser. Where: under the decks' screens (the DJ layout's band, index.html),
-     Full screen (over everything; Esc or the button: back), or its own window (popout.js; closing it brings it back) */
+  /* a tray at the bottom of the page: the bar always there, the cards opened from it; open or not kept in this browser.
+     Also Full screen (over everything; Esc or the button: back), or its own window (popout.js; closing it brings it back) */
   const toggle = btn('', () => openCrate(!root.classList.contains('open')), {className: 'crate-toggle'});
   const openCrate = on => {
-    root.classList.toggle('open', on); store.set('dj-crate-shown', on ? '1' : '0');
+    root.classList.toggle('open', on); store.set('dj-crate-open', on ? '1' : '0');
     toggle.textContent = on ? 'Crate ▾' : 'Crate ▸'; toggle.setAttribute('aria-expanded', String(on));
     toggle.title = on ? 'Put the cards away' : 'Show the cards';
   };
   setOpen = openCrate;
-  const fullBtn = btn('Full screen', () => setFull(!root.classList.contains('full')), {title: 'The crate over the whole window, its cards bigger (again, or Esc: back under the screens)'});
+  const fullBtn = btn('Full screen', () => setFull(!root.classList.contains('full')), {title: 'The crate over the whole window, its cards bigger (again, or Esc: back)'});
   const popBtn = btn('⇱', () => popCrate(), {className: 'crate-pop', title: 'The crate in its own window (again, or closing it: back here)', ariaLabel: 'The crate in its own window'});
   const setFull = on => {
     if (on) void popout().then(p => { if (p.isOut('dj-crate')) p.bringBack('dj-crate'); });
     root.classList.toggle('full', on);
     if (on) openCrate(true);
-    fullBtn.textContent = on ? 'Back under the screens' : 'Full screen';
+    fullBtn.textContent = on ? 'Back' : 'Full screen';
     fullBtn.classList.toggle('on', on); fullBtn.setAttribute('aria-pressed', String(on));
   };
   const popCrate = async () => {
@@ -649,10 +648,7 @@ export async function mountCrate(box) {
       btn('Make carts in Build →', () => { location.hash = '#studio'; }, {className: 'crate-new', title: 'Studio › Build: your songs, saves, projects and LSDj files made into cartridges, each holding only the kits its songs play; add them to this crate from there'}),
       btn('Export cartridges', exportAll, {title: 'Every whole cartridge (LSDj + songs) as a .zip: a folder each with its .gb and .sav'}), grabsEl),
     el('div', {className: 'crate-body'}, listEl, statusEl));
-  /* (a new key: the old 'dj-crate-open' defaulted to closed. Open by default where it's the band under the screens;
-     on a phone it comes up over the decks, so closed there until asked for) */
-  const wide = (() => { try { return matchMedia('(min-width:961px)').matches; } catch { return true; } })();
-  openCrate(store.get('dj-crate-shown', wide ? '1' : '0') === '1');
+  openCrate(store.get('dj-crate-open', '0') === '1');
   await refreshFiles();
   draw();
   document.addEventListener('kit-library', () => void refreshFiles().then(draw));

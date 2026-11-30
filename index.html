@@ -1373,10 +1373,9 @@ button.play{padding:0 5px;margin-right:3px;font-size:11px;line-height:1.5;min-wi
 .emu-settings{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;align-items:center}
 .emu-settings label{display:flex;gap:6px;align-items:center}
 .foot{margin-top:28px}
-/* ---------- the DJ layout's crate and screens (0.9.98-dev.32, Colin) ----------
-   Everywhere: the crate is in the console's grid (a whole row), its cards a size of their own (--crate-zoom: the
+/* ---------- the DJ crate (0.9.98-dev.32, Colin) ----------
+   At the bottom of the page, under the decks; its cards a size of their own (--crate-zoom: the
    cartridge is drawn in pixels, cart-face.js, so it's zoomed whole); Full screen over everything; its own window. */
-.dj-grid>.dj-crate{grid-column:1/-1;margin:0;z-index:2}
 .dj-crate .crate-cart{--cz:var(--crate-zoom,.66);flex-basis:max(150px,calc(196px * var(--cz)));width:max(150px,calc(196px * var(--cz)))}
 .dj-crate .crate-cart>.cf{zoom:var(--cz);align-self:center}
 .dj-crate:not(.full) .crate-acts{gap:3px}.dj-crate:not(.full) .crate-acts button{padding:3px 6px}
@@ -1386,56 +1385,22 @@ button.play{padding:0 5px;margin-right:3px;font-size:11px;line-height:1.5;min-wi
 .dj-crate.full .crate-list,body.popped .dj-crate .crate-list{flex-wrap:wrap;overflow:visible;justify-content:flex-start}
 body.popped .dj-crate{--crate-zoom:1;border:0;background:none;padding:0}
 body.popped .crate-toggle{display:none}
-/* Wide screens: one grid of rows, the decks lined up across it (subgrid): head, warning, presets, the screen (a fixed
-   2×: 320 × 288, it never grows or shrinks), the crate band, then the deck's controls; the phone's compact row
-   (CUE, PLAY, SYNC, the tempo) in place of the jog wheel, to make room for the band. */
+#dj-root .dj-crate.full{position:fixed;inset:10px;flex-direction:column}   /* (over Perform's own crate rules) */
+#dj-root .dj-crate.full .crate-body{display:block;max-height:none;margin:6px 0 0}
+/* While the crate is open at the bottom (not full screen, not in its own window): the decks take the phone's compact
+   row (CUE, PLAY, SYNC, the tempo) in place of the jog wheel and tempo fader, to make room (Colin). Closed: the jog back. */
 @media (min-width:961px){
-  #dj-root .dj-grid{grid-template-rows:repeat(3,auto) 1fr repeat(5,auto);row-gap:0;align-items:start}   /* (the screen row the only flexible one: the mixer beside it grows only it) */
-  #dj-root .dj-deck-body>.dj-top-panel{align-self:start}
-  #dj-root .dj-grid>.dj-mixer .dj-strips{min-height:236px}   /* (beside the screens: meters that still read; the screen row grows to it) */
-  #dj-root .crate-modes button{white-space:nowrap}
-  #dj-root .dj-grid>.dj-fx-tab{top:auto;bottom:70px}
-  #dj-root .dj-grid>.dj-deck{grid-row:1/-1;display:grid;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);row-gap:0;overflow:visible;min-height:0;align-self:stretch}
-  #dj-root .dj-grid>.dj-deck-a{grid-column:1}
-  #dj-root .dj-grid>.dj-mixer{grid-column:2;grid-row:1/5;align-self:stretch;margin-bottom:8px}
-  #dj-root .dj-grid>.dj-deck-b{grid-column:3}
-  #dj-root .dj-grid.fx-columns>.dj-fx-a{grid-column:1;grid-row:1/-1}
-  #dj-root .dj-grid.fx-columns>.dj-deck-a{grid-column:2}
-  #dj-root .dj-grid.fx-columns>.dj-mixer{grid-column:3}
-  #dj-root .dj-grid.fx-columns>.dj-deck-b{grid-column:4}
-  #dj-root .dj-grid.fx-columns>.dj-fx-b{grid-column:5;grid-row:1/-1}
-  #dj-root .dj-grid.fx-columns>.dj-crate{grid-column:2/5}
-  #dj-root .dj-deck>.dj-deck-body{display:contents}
-  #dj-root .dj-deck>.dj-deck-head{grid-row:1}
-  #dj-root .dj-deck>.dj-warn{grid-row:2}
-  #dj-root .dj-deck>.dj-presets{grid-row:3}
-  #dj-root .dj-deck-body>.dj-top-panel{grid-row:4;margin:0 0 8px}
-  #dj-root .dj-deck-body>.dj-pads{grid-row:6;margin:8px 0 6px}
-  #dj-root .dj-deck-body>.dj-deck-mid{grid-row:7;margin:0 0 6px}
-  #dj-root .dj-deck-body>.dj-tempo-row{grid-row:8;margin:0 0 6px}
-  #dj-root .dj-deck-body>.dj-util{grid-row:9}
-  #dj-root .dj-deck-body>.dj-empty{grid-row:4/-1;align-self:center;text-align:center}
-  #dj-root .dj-deck>.dj-loading{grid-row:1/-1;grid-column:1}
-  #dj-root .dj-grid>.dj-crate{grid-row:5;align-self:stretch}
-  #dj-root .dj-crate,#dj-root .dj-crate.open{position:relative;display:block;flex:none}
-  #dj-root .dj-crate.open .crate-body{margin:6px 0 0;max-height:none;overflow:visible}
-  #dj-root .dj-crate.full{position:fixed}
-  /* the screen: a fixed 2× */
-  #dj-root .dj-top-panel{flex:none;min-height:0;grid-template-rows:auto}
-  #dj-root .dj-view-area{height:auto;flex:none;min-height:0;display:block;container-type:normal}
-  #dj-root .dj-display .dj-view-box{width:320px;height:288px;max-width:none;aspect-ratio:auto;margin:0 auto}
-  /* the compact controls (the phone's): no jog wheel, no tempo fader */
-  #dj-root .dj-deck .dj-jogwheel,#dj-root .dj-deck .dj-range,#dj-root .dj-deck .dj-pitch-wrap,#dj-root .dj-deck .dj-cue-row,#dj-root .dj-deck .dj-round-wrap .dj-small{display:none}
-  #dj-root .dj-deck-mid{display:flex;align-items:center;justify-content:space-between;gap:8px;height:auto;min-height:0;container-type:normal}
-  #dj-root .dj-left{flex-direction:row;align-items:center;gap:8px}
-  #dj-root .dj-round{width:54px;height:54px}
-  #dj-root .dj-right{flex-direction:row;align-items:center;gap:6px}
-  #dj-root .dj-right .dj-bpm-label{margin:0}
-  #dj-root .dj-steps{display:flex;gap:4px;width:auto}
-  #dj-root .dj-steps .dj-tbtn{min-width:38px}
-  #dj-root .dj-right .dj-sync{width:auto}
-  body.perform.dj #dj-root .dj-grid{flex:none}
-  body.perform.dj #dj-root .dj-deck{overflow:visible}
+  body:not(.pop-dj-crate):has(#dj-root .dj-crate.open:not(.full)) #dj-root{
+    & .dj-deck .dj-jogwheel,& .dj-deck .dj-range,& .dj-deck .dj-pitch-wrap,& .dj-deck .dj-cue-row,& .dj-deck .dj-round-wrap .dj-small{display:none}
+    & .dj-deck-mid{display:flex;align-items:center;justify-content:space-between;gap:8px;height:auto;min-height:0;flex:none;container-type:normal}
+    & .dj-left{flex-direction:row;align-items:center;gap:8px}
+    & .dj-round{width:54px;height:54px}
+    & .dj-right{flex-direction:row;align-items:center;gap:6px}
+    & .dj-right .dj-bpm-label{margin:0}
+    & .dj-steps{display:flex;gap:4px;width:auto}
+    & .dj-steps .dj-tbtn{min-width:38px}
+    & .dj-right .dj-sync{width:auto}
+  }
 }
 </style>
 </head>

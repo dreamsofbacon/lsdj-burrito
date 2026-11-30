@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The DJ layout on a wide screen (0.9.98-dev.32, Colin): each deck's screen a fixed 320 × 288 that doesn't change when
-// the crate opens or closes; the crate open by default, a band right under the screens and above the decks' controls;
-// Full screen over everything (Esc: back); the compact row (CUE, PLAY, SYNC, tempo) in place of the jog wheel.
+// The DJ crate on a wide screen (0.9.98-dev.32, Colin): at the bottom of the page under the decks; while it's open
+// the decks take the phone's compact row (CUE, PLAY, SYNC, the tempo) in place of the jog wheel, closed the jog is
+// back; Full screen over everything (Esc: back) and its own window keep the jog too.
 // In the browser (harness/rt_check.html?m=dj-layout-ui&s=runDjLayoutTests), a pretend FM-1 (fx-shot.mjs).
 const $ = s => document.querySelector(s);
 const assert = (v, m) => { if (!v) throw Error(m); };
@@ -10,40 +10,41 @@ async function until(f, m, ms = 8000) { for (const end = Date.now() + ms; Date.n
 
 export async function runDjLayoutTests() {
   assert(innerWidth >= 961, `a wide window: ${innerWidth}`);
-  try { localStorage.removeItem('dj-crate-shown'); } catch {}
+  try { localStorage.removeItem('dj-crate-open'); } catch {}
   const {runFxShot} = await import('./fx-shot.mjs');
   await runFxShot('FM-1_997');
   $('#stage-mode [data-mode="dj"]').click();
   await sleep(300);
   const pick = $('.dj-deck-a h4 select');
   pick.value = [...pick.options].find(o => o.value.startsWith('fm1:')).value; pick.dispatchEvent(new Event('change'));
-  const box = await until(() => $('.dj-deck-a .dj-view-box'), 'deck A shows its screen box');
-  /* (Perform's stage is laid out at 1920 × 1080 and zoomed to the window as a whole, app.js stageZoom: 320 × 288 there) */
-  const z = +(getComputedStyle(document.body).getPropertyValue('--stagez') || 1) || 1;
-  const crate = $('.dj-crate'), size = () => { const r = $('.dj-deck-a .dj-view-box').getBoundingClientRect(); return `${Math.round(r.width / z)}×${Math.round(r.height / z)}`; };
-  await until(() => crate.classList.contains('open'), 'the crate open by default');
-  assert(size() === '320×288', `the screen a fixed 2×: ${size()}`);
-  const below = (a, b) => a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1;
-  const pads = $('.dj-deck-a .dj-pads');
-  assert(below(box, crate) && below(crate, pads), `the crate between the screen and the pads: screen ${box.getBoundingClientRect().bottom}, crate ${crate.getBoundingClientRect().top}–${crate.getBoundingClientRect().bottom}, pads ${pads.getBoundingClientRect().top}`);
-  /* closed and open again: the screen keeps its size */
+  await until(() => $('.dj-deck-a .dj-view-box'), 'deck A shows its screen box');
+  const crate = $('.dj-crate');
+  const shown = s => { const e = $(s); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; };
+  const jog = () => shown('.dj-deck-a .dj-jogwheel');
+  const compact = () => !jog() && shown('.dj-deck-a .dj-play') && shown('.dj-deck-a .dj-sync') && shown('.dj-deck-a .dj-cue');
+  /* at the bottom, after the decks; closed by default, the jog there */
+  assert(crate.parentElement === $('.dj-grid').parentElement && crate.compareDocumentPosition($('.dj-grid')) & Node.DOCUMENT_POSITION_PRECEDING, 'the crate after the decks');
+  assert(!crate.classList.contains('open') && jog(), 'closed by default, the jog wheel shown');
+  /* open: the compact row; closed again: the jog */
   $('.crate-toggle').click(); await sleep(100);
-  assert(!crate.classList.contains('open') && size() === '320×288', `closed: the screen ${size()}`);
+  assert(crate.classList.contains('open') && compact(), 'open: the compact row, no jog');
   $('.crate-toggle').click(); await sleep(100);
-  /* Full screen, then Esc */
+  assert(jog(), 'closed: the jog wheel back');
+  $('.crate-toggle').click(); await sleep(100);
+  /* Full screen (the jog back behind it), then Esc */
   const full = [...crate.querySelectorAll('.crate-modes button')].find(b => b.textContent === 'Full screen');
   full.click(); await sleep(100);
   const r = crate.getBoundingClientRect();
   assert(crate.classList.contains('full') && getComputedStyle(crate).position === 'fixed' && r.width > innerWidth * 0.9 && r.height > innerHeight * 0.9, `full screen: ${JSON.stringify(r)}`);
+  assert(jog(), 'full screen: the decks keep the jog');
   document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); await sleep(100);
-  assert(!crate.classList.contains('full') && full.textContent === 'Full screen', 'Esc: back under the screens');
-  /* its own window (popout.js), and back */
+  assert(!crate.classList.contains('full') && full.textContent === 'Full screen' && compact(), 'Esc: back at the bottom, the compact row');
+  /* its own window (popout.js): the jog back; then back */
   crate.querySelector('.crate-pop').click();
   await until(() => document.body.classList.contains('pop-dj-crate') && crate.ownerDocument !== document, 'the crate in its own window');
+  assert(jog(), 'popped out: the decks keep the jog');
   crate.querySelector('.crate-pop').click();
-  await until(() => !document.body.classList.contains('pop-dj-crate') && crate.ownerDocument === document && crate.isConnected, 'the crate back under the screens');
-  /* the compact row: CUE and PLAY and SYNC shown, no jog wheel */
-  const shown = s => { const e = $(s); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; };
-  assert(!shown('.dj-deck-a .dj-jogwheel') && shown('.dj-deck-a .dj-play') && shown('.dj-deck-a .dj-sync') && shown('.dj-deck-a .dj-cue'), 'the compact row, no jog');
-  return 'PASS DJ layout (wide): the screen a fixed 320×288 (crate open or closed), the crate open by default between the screens and the pads, Full screen over everything and Esc back, its own window and back, the compact row in place of the jog';
+  await until(() => !document.body.classList.contains('pop-dj-crate') && crate.ownerDocument === document && crate.isConnected, 'the crate back at the bottom');
+  try { localStorage.removeItem('dj-crate-open'); } catch {}
+  return 'PASS DJ crate (wide): at the bottom after the decks, closed by default; open: the compact row, closed: the jog; Full screen and its own window keep the jog; Esc and back';
 }

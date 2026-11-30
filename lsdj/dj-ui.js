@@ -1833,11 +1833,9 @@ export function mountDj(box) {
       el('label', {className: 'hint', title: 'Each deck\'s effects: drawers that open from the outer edges, or columns always open'}, 'FX ', fxViews),
       el('label', {className: 'hint', title: 'The DJ layout\'s own colours: its background and the master and mixer. FM-1 decks keep their FM-1\'s theme.'}, 'DJ colours ', themePick)),
     el('section', {className: 'dj-master', ariaLabel: 'Master tempo'}),
-    /* the crate in the grid (0.9.98-dev.32, Colin): on a wide screen a band right under the two decks' screens
-       (index.html, the DJ layout's rows); on a phone at the bottom as before */
     el('div', {className: `dj-grid${fxView === 'columns' ? ' fx-columns' : ''}`}, fxBox(decks[0]), deckA, el('section', {className: 'dj-mixer', ariaLabel: 'Mixer'}), deckB, fxBox(decks[1]),
-      decks[0].ui.fxTab, decks[1].ui.fxTab,
-      crateBox = el('section', {className: 'dj-crate', ariaLabel: 'Crate'})),
+      decks[0].ui.fxTab, decks[1].ui.fxTab),
+    crateBox = el('section', {className: 'dj-crate', ariaLabel: 'Crate'}),   /* (at the bottom of the page, under the decks: Colin) */
   );
   void mountCrate(crateBox);
   if (mixer.inId) setMixerIn(mixer.inId);

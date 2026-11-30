@@ -816,7 +816,7 @@ export async function runDjUiTests() {
     //    to it). Never the browser's confirm() (it stops the page, and B's clock: Colin's test): Load asks on the card,
     //    held it loads at once. ON A on the card and the deck's cartridge chip; Songs: straight into a chosen song;
     //    search; ✕ asks on the card; Grab B copies B's songs while it plays
-    try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-sort', 'dj-crate-open', 'dj-crate-shown']) localStorage.removeItem(k); } catch {}
+    try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-sort', 'dj-crate-open']) localStorage.removeItem(k); } catch {}
     choose(pickA, 'fm1:out-1');
     await until(() => djState().decks[0].fx, 'deck A on FM-1 A again');
     const dB = djState().decks[1];
@@ -932,7 +932,7 @@ export async function runDjUiTests() {
       await until(() => !card(), 'removed');
       assert(confirmed === 0, `the browser's confirm() never used: ${confirmed}`);
     } finally { window.confirm = realConfirm; B.output.send = bSend; }
-    try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-open', 'dj-crate-shown']) localStorage.removeItem(k); } catch {}
+    try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-open']) localStorage.removeItem(k); } catch {}
 
     // 9. deck B's FM-1 drops off USB while playing and comes back: the deck empties, then takes it back by itself,
     //    playing again; both are in the Log
