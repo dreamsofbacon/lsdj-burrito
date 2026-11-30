@@ -2,7 +2,7 @@
 // The page: connect to the FM-1's running LSDJ Burrito firmware (lsdj/link.js)
 // for live effects, songs, colours and settings. Never writes firmware.
 import {startGamepad, loadMaps, mapFor, saveMap, loadPick, savePick, assign, takenFrom, isDefaultMap, defaultMapFor, inputName, GB_ORDER, SLOTS} from './gamepad.js';
-import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause} from './link.js';
+import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port} from './link.js';
 import {confirmSaveImport} from './save-file.js';
 import {mountSongsUi, setSongsHooks, drawSongsDevices, songsState} from './songs-ui.js';
 import {showDeviceTheme, setMatching, matching} from './page-theme.js';
@@ -25,6 +25,7 @@ import {cartridges, matchCart, cartName} from './cartridges.js';
 import {ScreenMirror} from './screen.js';
 import {initPresets, presetsShown, readPresetList} from './presets-ui.js';
 import {popOut, onPopChange, isOut, docs, seen, anyVisible, visibleWindow} from './popout.js';
+import {pressAgain} from './arm.js';
 import {startVirtual, virtualFirmware, mountVirtual, virtualPaused, pauseVirtual} from '../emulator/app.js';
 
 /* by id or selector, in the page and in the panels' own windows (lsdj/popout.js) */
@@ -1547,6 +1548,15 @@ function installingHere(key) { const t = installTarget(); return installing() &&
 /* The DJ crate (crate-ui.js): one FM-1 takes a .sav or an LSDj while the others play on. Its link is the deck's
    own (djLinkFor). For an install the page lets go of that FM-1 only; the others keep their links. */
 const devOf = key => devices.find(x => portKey(x) === key) || null;
+/* an install's ports kept out (install.js installOn avoid): every FM-1's but the chosen one's, those that never
+   answered INFO too, else the updater's own "who's there?" reaches them and refuses ("More than one FM-1 answered",
+   Colin with two plugged in, 0.9.98-dev.31) */
+function otherFm1Ports(key) {
+  const d = devOf(key), mine = d ? [d.input.id, d.output.id] : [];
+  const fm1Ports = ports?.access ? [...ports.access.inputs.values(), ...ports.access.outputs.values()].filter(isFm1Port).map(p => p.id) : [];
+  return [...new Set([...devices.filter(x => portKey(x) !== key).flatMap(x => [x.input.id, x.output.id]), ...fm1Ports])]
+    .filter(id => !mine.includes(id));
+}
 function crateLink(key) {
   if (key === curKey() && busy) throw new LinkError('Another operation is running on that FM-1. Wait for it to finish.');
   const l = djLinkFor(key);
@@ -1556,7 +1566,7 @@ function crateLink(key) {
 setCrateHooks({
   access: () => ports?.access || null,
   ports: key => { const d = devOf(key); return d ? {input: d.input.id, output: d.output.id} : null; },
-  otherPorts: key => devices.filter(d => portKey(d) !== key).flatMap(d => [d.input.id, d.output.id]),
+  otherPorts: key => otherFm1Ports(key),
   release: key => {
     const d = devOf(key);
     if (!d) return;
@@ -1731,12 +1741,14 @@ $('import').onchange = e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   run('save-status', async () => {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const payload = confirmSaveImport(bytes, file.name, message => confirm(message));
-    if (!payload) return say('save-status', 'Import cancelled. Nothing was sent.');
+    /* no confirm() (it stops the page, a playing deck's clock with it): the FM-1's songs are backed up first below,
+       so choosing the file is the go-ahead; songs that need another LSDj: only when the same file is chosen again */
+    const payload = confirmSaveImport(bytes, file.name, () => true);
     say('save-status', 'Checking the songs against the kits on the FM-1…');
     const kits = await savKitsOnFm1(payload);
-    if (kits.ask && !confirm(kits.ask)) return say('save-status', 'Import cancelled. Nothing was sent.');
-    const note = bytes.length > SAVE_SIZE ? ' The final 16 bytes were excluded with your confirmation; the original file is unchanged.' : '';
+    if (kits.ask && !pressAgain(`import ${file.name} ${file.size}`, 60000))
+      return say('save-status', `${kits.ask.replace(/\s*(Send|Import)[^.?]*\?\s*$/, '').replace(/\s*\n+\s*/g, ' ')} Nothing was sent. To send it anyway, choose ${file.name} again within a minute.`, 'warn');
+    const note = bytes.length > SAVE_SIZE ? ' Its final 16 bytes were left out (only the 128 KiB save is used); the original file is unchanged.' : '';
     say('save-status', 'Backing up the songs on the FM-1 first…');
     await backupFirst(link, current, {progress: progress()});
     say('save-status', 'Sending songs to the FM-1…' + note);
@@ -1925,8 +1937,18 @@ setBeforeInstall(async () => {
 /* Install with more than one FM-1 plugged in (install-ui.js asks which, choose-fm1.js): the FM-1s by their numbers,
    each showing its number on its screen (IDENTIFY, 0.9.98-dev.19), the one chosen used here first */
 setInstallFm1s({
-  list: async () => (await scan()).map(d => ({key: portKey(d), no: fm1No(d), title: d.info.title, firmware: d.info.firmware,
-    inUse: connected && !virtual && sameDev(d, current)})),
+  /* fresh: asked again now (Install, when fewer answered than are plugged in); no MIDI access yet: asked for first */
+  list: async ({fresh = false} = {}) => {
+    if (!ports?.access) { try { ports = await midiPorts(); watchPorts(ports.access); } catch { return []; } }
+    if (fresh) await scanning?.catch(() => {});
+    return (await scan()).map(d => ({key: portKey(d), no: fm1No(d), title: d.info.title, firmware: d.info.firmware,
+      inUse: connected && !virtual && sameDev(d, current)}));
+  },
+  /* FM-1s plugged in by their USB outputs, answered or not (0.9.98-dev.31: Install counts them first) */
+  plugged: async () => {
+    if (!ports?.access) { try { ports = await midiPorts(); watchPorts(ports.access); } catch { return 0; } }
+    return [...ports.access.outputs.values()].filter(isFm1Port).length;
+  },
   identify: async (key, no, seconds) => {
     const l = djLinkFor(key);
     if (!l) throw new LinkError('That FM-1 is not available.');
@@ -1940,5 +1962,5 @@ setInstallFm1s({
     if (!connected || !sameDev(d, current)) throw new LinkError('That FM-1 did not answer. Check it is on with LSDJ Burrito running.');
   },
   ports: key => { const d = devOf(key); return d ? {input: d.input.id, output: d.output.id} : null; },
-  otherPorts: key => devices.filter(d => portKey(d) !== key).flatMap(d => [d.input.id, d.output.id]),
+  otherPorts: key => otherFm1Ports(key),
 });

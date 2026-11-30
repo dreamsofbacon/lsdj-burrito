@@ -132,7 +132,7 @@ async function start(bytes, name, {withUsb = false} = {}) {
   if (installing()) throw Error('Wait for the physical firmware installation to finish.');
   if (phase === 'loading') throw Error('The virtual FM-1 is already starting.');
   const checked = firmwareForEmulator(bytes);
-  if (phase !== 'idle' && !confirm('Restart the virtual FM-1? Unsaved virtual songs and settings will be discarded.')) return;
+  /* (no confirm(): it stops the page; the button says it restarts, and the virtual FM-1's songs are its own) */
   const seq = ++generation;
   phase = 'loading'; buttons(); say('Loading the local FM-1 emulator...');
   try {
@@ -266,9 +266,10 @@ $('emu-sav-file').onchange = async e => {
   if (!chosen) return;
   try {
     if (chosen.size > 131072 + 16) throw Error(`${chosen.name} is not an LSDj save (128 KiB).`);
-    const save = confirmSaveImport(new Uint8Array(await chosen.arrayBuffer()), chosen.name,
-      text => confirm(text.replace('on the FM-1', 'in the virtual FM-1')));
-    if (!save) return;
+    /* the virtual FM-1's own songs: replaced without asking (no confirm(), it stops the page) */
+    const bytes = new Uint8Array(await chosen.arrayBuffer());
+    const save = confirmSaveImport(bytes, chosen.name, () => true);
+    if (bytes.length !== save.length) say(`${chosen.name}: its last 16 bytes were left out (only the 128 KiB save is used).`);
     songs = save; songsName = chosen.name;
     if (phase === 'running' || phase === 'paused') {
       if (!lastFirmware) return;

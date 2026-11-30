@@ -585,9 +585,8 @@ function drawCarts(box) {
     el('span', {className: 'hint', textContent: 'When one is full:'}), group,
     el('span', {className: 'studio-carts-acts'}, btn('New cartridge', () => { newCart(); ui.made = {}; draw(); }),
       ui.carts.length ? btn('Random colours', () => {
-        if (!confirm(`Give all ${plural(ui.carts.length, 'cartridge')} a random colour? The colours they have now are replaced (their pictures stay).`)) return;
-        randomColors(); draw(); say(`Gave ${plural(ui.carts.length, 'cartridge')} random colours.`, 'ok');
-      }, {title: 'Every cartridge here a different random label colour (asks first)'}) : null,
+        randomColors(); draw(); say(`Gave ${plural(ui.carts.length, 'cartridge')} random colours (their pictures stay).`, 'ok');
+      }, {title: 'Every cartridge here a different random label colour, in place of the ones they have (their pictures stay)'}) : null,
       loose && v.roms.length ? btn(`Sort the ${loose} loose songs for me`, async () => { const n = await sortLoose(); say(`Sorted into ${plural(n, 'cartridge')}.`, 'ok'); }) : null)));
   if (!ui.carts.length) {
     box.append(el('p', {className: 'hint studio-empty', textContent: v.roms.length ? 'Drag songs here, or press Sort for me. Each cartridge is one LSDj holding only the kits its songs play, and a .sav with those songs.' : 'Add the LSDj versions your songs were made with: then the songs are sorted into cartridges.'}));

@@ -160,14 +160,11 @@ export async function runStudioUiTests() {
   assert(cards()[2].querySelector('.cm-cartname').value === 'SET 2', `a new card named after its songs' save: ${cards()[2].querySelector('.cm-cartname').value}`);
   assert(cards()[1].querySelector('.cm-cartname').value === '', 'an empty new card: no name');
 
-  /* Random colours: asked first (Cancel: none changed), then each card a colour of its own */
+  /* Random colours: at once, never the browser's confirm() (it stops the page); each card a colour of its own */
   const colours = () => studioState().carts.map(c => c.label.color).join();
   const was = colours(), confirmWas = window.confirm;
   try {
-    window.confirm = () => false; buttons('Random colours')[0].click();
-    await new Promise(r => setTimeout(r, 100));
-    assert(colours() === was, 'Cancel: the colours unchanged');
-    window.confirm = () => true; buttons('Random colours')[0].click();
+    window.confirm = () => { throw Error('confirm() used'); }; buttons('Random colours')[0].click();
     await until(() => colours() !== was, 'random colours given');
   } finally { window.confirm = confirmWas; }
   const cs = studioState().carts.map(c => c.label.color);
@@ -219,7 +216,7 @@ export async function runStudioUiTests() {
   await until(() => !box.querySelector('.studio-many'), () => `no card makes several now: ${box.querySelector('.studio-many')?.textContent} ${studioState().carts.map(c => c.songIds.length)}`);
   await clearLibrary();
   try { localStorage.removeItem('studio-full'); } catch {}
-  return 'PASS studio: LSDj versions and songs dropped (a stray file skipped), sorted into a card named after its save, a song dragged into another card, moved out and back with its menu, reordered, two ticked and moved at once (the card named after their save), random colours (asked first), an empty card removed, a missing kit left silent, the full-card choice kept, both made (Install asks in the card), added to the DJ crate; 40 songs in one card make two cartridges, or split 32 + 8 into two cards';
+  return 'PASS studio: LSDj versions and songs dropped (a stray file skipped), sorted into a card named after its save, a song dragged into another card, moved out and back with its menu, reordered, two ticked and moved at once (the card named after their save), random colours (at once, never confirm()), an empty card removed, a missing kit left silent, the full-card choice kept, both made (Install asks in the card), added to the DJ crate; 40 songs in one card make two cartridges, or split 32 + 8 into two cards';
 }
 
 export async function runStudioFullSaveTests() {

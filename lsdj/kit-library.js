@@ -95,6 +95,20 @@ export async function removeFromLibrary(id) {
   if (db) await kept(tx('readwrite', s => s.delete(id)), 'A removal');
   announce();
 }
+/* entries from a page-data file (page-data.js), kept exactly as they were (id, added and every field), so the
+   cartridges, songs and crate cards that point at them still do. -> how many were new here */
+export async function restoreEntries(entries) {
+  await open();
+  let added = 0;
+  for (const e of entries) {
+    if (!e?.id || !(e.bytes instanceof Uint8Array)) continue;
+    if (!memory.has(e.id)) added++;
+    memory.set(e.id, e);
+    if (db) await kept(tx('readwrite', s => s.put(e)), e.label || e.name);
+  }
+  announce();
+  return added;
+}
 export async function clearLibrary() {
   await open();
   memory = new Map();

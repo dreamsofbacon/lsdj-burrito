@@ -5,6 +5,7 @@
 // or closed meanwhile. Recovery after an interrupted write is not guaranteed.
 import {checkPackage, install, installOn, InstallError, REPLUG} from './install.js';
 import {chooseFm1} from './choose-fm1.js';
+import {arm} from './arm.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (text, cls = 'hint') => { const el = $('fw-status'); el.textContent = text; el.className = cls; };
@@ -106,18 +107,39 @@ const onHidden = () => {
 document.addEventListener('visibilitychange', onHidden);
 window.addEventListener('beforeunload', (e) => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
 
-$('fw-install').onclick = async () => {
+/* Install takes two presses (arm.js), the warning shown between them: not confirm(), which stops the whole page
+   (a playing deck's MIDI clock with it) and that the desktop app can't rely on. The checks that can refuse at once
+   (no USB MIDI, a hidden tab) answer the first press without arming. */
+const readyToInstall = () => !!pkg && !busy && target === null && !preparing && !usbMidiUnavailable() && !document.hidden;
+const installWarning = () => (pkg && !pkg.burrito ? `${fileName} is ${pkg.product}, not an LSDJ Burrito build. ` : '') +
+  `Press again to install ${pkg?.product ?? 'it'}. Back up songs first. Keep stable power, the USB cable in and this window open ` +
+  'until it says done: an interrupted write can leave the FM-1 unable to boot, and recovery is not guaranteed.';
+arm($('fw-install'), () => installPressed(), {when: readyToInstall, sure: installWarning, onArm: m => say(m, 'warn'), ms: 8000});
+async function installPressed() {
   if (!pkg || busy || target !== null || preparing) return;
   const unavailable = usbMidiUnavailable();
   if (unavailable) return say(unavailable + ' Nothing was installed.', 'warn');
   if (document.hidden) return say('Bring this tab to the front first.', 'warn');
-  if (!pkg.burrito && !confirm(`${fileName} is ${pkg.product}, not an LSDJ Burrito build. Install it anyway?`)) return;
   /* more than one FM-1 plugged in: which one, each showing its number on its screen (Colin: Install took whichever
      answered first). The page then uses that one, so the LSDj copy below is read from it; nothing goes to the others. */
+  /* Counted by their USB ports first (Colin, 0.9.98-dev.31): the page's list alone could come back short (not
+     connected yet, busy, or one FM-1 too busy to answer at once), so Install took the one-FM-1 way and the updater
+     then refused ("More than one FM-1 answered"). Two or more plugged in: always the question, each asked again
+     a few times; one that never answers is left out of it (and alone). */
   let chosen = null, which = 'the FM-1';
-  const fm1s = fm1Hooks ? await fm1Hooks.list().catch(() => []) : [];
-  if (fm1s.length > 1) {
-    chosen = await chooseFm1({fm1s, identify: fm1Hooks.identify, product: pkg.product});
+  let fm1s = fm1Hooks ? await fm1Hooks.list().catch(() => []) : [];
+  const plugged = fm1Hooks?.plugged ? await fm1Hooks.plugged().catch(() => 0) : 0;
+  for (let i = 0; plugged > 1 && fm1s.length < plugged && i < 4; i++) {
+    say(`${plugged} FM-1s are plugged in: asking each one which it is…`);
+    await new Promise(r => setTimeout(r, 700));
+    fm1s = await fm1Hooks.list({fresh: true}).catch(() => fm1s);
+  }
+  if (plugged > 1 && !fm1s.length)
+    return say(`${plugged} FM-1s are plugged in, but none answered (busy, starting, or in update mode). Nothing was installed. Try again in a moment.`, 'bad');
+  if (fm1s.length > 1 || plugged > 1) {
+    const silent = Math.max(0, plugged - fm1s.length);
+    if (silent) log(`${silent} more FM-1${silent > 1 ? 's' : ''} plugged in didn't answer: left out of the choice, and nothing goes to ${silent > 1 ? 'them' : 'it'}.`);
+    chosen = await chooseFm1({fm1s, identify: fm1Hooks.identify, product: pkg.product, silent});
     if (!chosen) return say('Nothing was installed.');
     const f = fm1s.find(x => x.key === chosen);
     which = `FM-1 ${f.no}`;
@@ -128,12 +150,11 @@ $('fw-install').onclick = async () => {
     }
   }
   /* the LSDj the FM-1 has now: kept in Cartridges first if it isn't (its kits may exist nowhere else) */
-  if (!(await (await import('./carts-ui.js')).keepBeforeInstall(log))) return say('Nothing was installed: the copy of the FM-1\'s LSDj could not be read. Try again, or install without a copy.', 'bad');
+  if (!(await (await import('./carts-ui.js')).keepBeforeInstall(log))) return say('Nothing was installed: the copy of the FM-1\'s LSDj could not be read (its kits may exist nowhere else). Install again within 2 minutes to install without a copy.', 'bad');
   /* the cartridge's songs, if it keeps any (Cartridges): a cartridge swap */
   const carts = await import('./cartridges.js');
   const ref = cartRef, cart = ref && (await carts.cartridges()).find(x => x.id === ref.id), songs = carts.cartSave(cart);
-  const swapText = songs ? `\n\nSongs: ${carts.cartName(cart)}'s songs (${songs.name}) go on after the install, as when you swap cartridges. The songs on ${which} now are kept first, with the cartridge it has (or as a backup).` : '';
-  if (!confirm(`Install ${pkg.product} on ${which}?${swapText}\n\nBack up songs first. Keep stable power, the USB cable in and this tab open until it says done. An interrupted write can leave the device unable to boot; recovery is not guaranteed. Proceed?`)) return;
+  if (songs) log(`Songs: ${carts.cartName(cart)}'s songs (${songs.name}) go on after the install, as when you swap cartridges. The songs on ${which} now are kept first, with the cartridge it has (or as a backup).`);
   let sendSongs = false, afterInstall = null;
   if (songs) {
     say(`Keeping the songs on ${which} first…`);
@@ -199,5 +220,5 @@ $('fw-install').onclick = async () => {
     wake = null;
   }
   if (afterInstall) await afterInstall();   /* (the install over: the page may use the FM-1 again) */
-};
+}
 updateControls();

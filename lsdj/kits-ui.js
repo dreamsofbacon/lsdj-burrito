@@ -5,6 +5,7 @@
 // the songs open in Songs and kits (songs-ui.js). Kit maths: lsdj-kit.js; sound decoding: wav-kit.js.
 import {kitSlots, kitFile, putKit, clearKit, renameKit, buildKit, sampleNibbles, kitSampleNibbles, parseKit, KitError,
   BANK, MAX_SAMPLES, MAX_SAMPLE_SPACE} from './lsdj-kit.js';
+import {editInline} from './arm.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const hex = n => n.toString(16).toUpperCase().padStart(2, '0');
@@ -32,15 +33,22 @@ export function kitButtons(bank, ctx) {
       const f = await pick('.kit'); if (!f) return;
       ctx.replace(putKit(ctx.rom(), bank, await bytesOf(f)), `Bank ${hex(bank)} now holds ${f.name}.`);
     }),
-    b('Rename', 'Rename the kit (6 letters)', () => {
-      const n = prompt('Kit name (up to 6 letters, numbers, - or space):', name()); if (n == null) return;
-      ctx.replace(renameKit(ctx.rom(), bank, n), `Renamed bank ${hex(bank)}.`);
-    }),
+    renameButton(),
     b('Edit…', 'Change its samples (add your own sounds, rename, remove)', () => openKitEditor(ctx, bank)),
-    b('Clear', 'Make this an empty kit slot', () => {
-      if (!confirm(`Clear ${name()}? Songs that use it will play nothing there. (Your ROM file isn't changed.)`)) return;
-      ctx.replace(clearKit(ctx.rom(), bank), `Bank ${hex(bank)} is now an empty kit slot.`);
+    b('Clear', 'Make this an empty kit slot (songs that use it play nothing there; your ROM file isn\'t changed)', () => {
+      ctx.replace(clearKit(ctx.rom(), bank), `Bank ${hex(bank)} (${name()}) is now an empty kit slot: songs that use it play nothing there. Your ROM file isn't changed.`);
     }));
+  /* Rename: a text field in place of the button (arm.js; not prompt(), which stops the page) */
+  function renameButton() {
+    const r = b('Rename', 'Rename the kit (up to 6 letters, numbers, - or space)', () => {});
+    r.onclick = e => {
+      e.preventDefault();
+      editInline(r, name(), {maxLength: 6, label: 'Kit name (up to 6 letters, numbers, - or space)', onSave: n => {
+        try { ctx.replace(renameKit(ctx.rom(), bank, n), `Renamed bank ${hex(bank)}.`); } catch (err) { ctx.say(err.message, 'bad'); }
+      }});
+    };
+    return r;
+  }
 }
 /* the line under the kit list: empty slots and what can go in them */
 export function emptySlotTools(ctx) {

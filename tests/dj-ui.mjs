@@ -23,7 +23,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 /* a jog wheel's platter, how far round (degrees: its transform) */
 const turnOfJog = jog => parseFloat(/rotate\(([-\d.]+)deg/.exec(jog.querySelector('.dj-platter').style.transform)?.[1]);
 async function until(check, message, ms = 8000) {
-  for (const end = Date.now() + ms; Date.now() < end;) { if (check()) return; await sleep(50); }
+  for (const end = Date.now() + ms; Date.now() < end;) { const v = check(); if (v) return v; await sleep(50); }
   throw Error(typeof message === 'function' ? message() : message);
 }
 /* a save with only its header filled in (names, versions, the open song, the block table): what a deck reads */

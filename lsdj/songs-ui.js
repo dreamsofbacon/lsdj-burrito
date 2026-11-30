@@ -20,6 +20,7 @@ import {cartridges, cartName, matchCart, addCartridge} from './cartridges.js';
 import {cartPicker} from './carts-ui.js';
 import {chooseLsdj} from './choose-lsdj.js';
 import {hashOf} from './kit-library.js';
+import {arm, pressAgain, editInline} from './arm.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -118,6 +119,13 @@ function download(bytes, name) {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 const fileName = s => `${(s.name || 'song').trim().replace(/[^A-Za-z0-9 _-]/g, '_') || 'song'}.lsdsng`;
+/* Rename: the button becomes a text field in place (arm.js; not prompt(), which stops the page) */
+function rename(button, s) {
+  button.onclick = () => editInline(button, s.name, {maxLength: 8, label: 'New name (up to 8 letters and numbers)', onSave: n => guard(() => {
+    s.nameBytes = nameBytes(n); s.name = nameText(s.nameBytes); rebuild(); draw(); say(`Renamed to ${s.name}.`, 'ok');
+  })});
+  return button;
+}
 
 function drawSongs(box) {
   const sav = state.sav, used = BLOCK_COUNT - sav.freeBlocks;
@@ -131,13 +139,9 @@ function drawSongs(box) {
     const actions = el('td', {className: 'st-actions'});
     if (s.song) actions.append(
       btn('Save', 'Save this song as an .lsdsng file', () => download(writeLsdsng({nameBytes: s.nameBytes, version: s.version, song: s.song}), fileName(s))),
-      btn('Rename', 'Rename (up to 8 letters and numbers)', () => {
-        const n = prompt('New name (up to 8 letters and numbers):', s.name); if (n == null) return;
-        s.nameBytes = nameBytes(n); s.name = nameText(s.nameBytes); rebuild(); draw(); say(`Renamed to ${s.name}.`, 'ok');
-      }));
-    actions.append(btn('Delete', 'Take this song out of the save', () => {
-      if (!confirm(`Delete ${s.name} from this save? (The file you opened isn't changed.)`)) return;
-      state.items = state.items.filter(x => x !== s); rebuild(); draw(); say(`Deleted ${s.name}.`, 'ok');
+      rename(btn('Rename', 'Rename (up to 8 letters and numbers)', null), s));
+    actions.append(btn('Delete', 'Take this song out of the save (the file you opened isn\'t changed)', () => {
+      state.items = state.items.filter(x => x !== s); rebuild(); draw(); say(`Deleted ${s.name} from this save. The file you opened isn't changed.`, 'ok');
     }));
     t.append(el('tr', {}, el('td', {className: 'mono', textContent: s.name + (sav.active === s.slot ? ' (open in LSDj)' : '')}),
       el('td', {className: 'hint', textContent: `${s.blocks} block${s.blocks === 1 ? '' : 's'}`}),
@@ -256,21 +260,23 @@ export function openSave(bytes, from, needs = null) {
   const bad = state.items.filter(s => !s.song).length;
   say(`Opened ${from}: ${sav.songs.length} song${sav.songs.length === 1 ? '' : 's'}` + (bad ? `, ${bad} damaged.` : '.'), bad ? 'warn' : 'ok');
 }
-/* "Send to the FM-1": asks first; a made cartridge's songs (needs: {title, dataCrc}, studio-ui.js) only after checking
-   the FM-1 has that cartridge's LSDj, which holds their kits (a .sav holds no samples) */
+/* "Send to the FM-1" (its button takes two presses, arm.js); a made cartridge's songs (needs: {title, dataCrc},
+   studio-ui.js) only after checking the FM-1 has that cartridge's LSDj, which holds their kits (a .sav holds no
+   samples): another LSDj: sent only when Send is pressed again (no confirm(): it stops the page) */
 export async function sendOpenSave() {
   if (!state.sav) throw new SavError('Open a .sav first.');
-  if (!confirm('Replace the songs on the FM-1 with these? Export them first (Songs › Back up) if you want to keep them.')) return false;
   const n = state.needs;
   if (n) {
     let info = null, why = '';
     try { say('Checking which LSDj the FM-1 has…'); info = await hooks.cartInfo(); } catch (e) { why = e.message; }
     if (!info || info.dataCrc !== await n.dataCrc()) {
       const text = info ? `The FM-1 has a different LSDj installed, not ${n.title}'s.` : `Couldn't check which LSDj the FM-1 has (${why}).`;
-      say(`${text} ${n.title}'s songs play the kits in ${n.title}'s LSDj (a .sav holds no samples): install it first: ` +
-        `in Studio › Build, ${n.title}'s "Install on the FM-1…" does both.`, 'bad');
-      if (!confirm(`${text}\n\n${n.title}'s songs play the kits in ${n.title}'s own LSDj; a .sav holds no samples. ` +
-        `With another LSDj their kit notes play the wrong samples or none.\n\nSend the songs anyway?`)) return false;
+      if (!pressAgain(`send-other-lsdj ${n.title}`, 30000)) {
+        say(`${text} ${n.title}'s songs play the kits in ${n.title}'s LSDj (a .sav holds no samples), so with another LSDj ` +
+          `their kit notes play the wrong samples or none. Install it first: in Studio › Build, ${n.title}'s "Install on the FM-1…" ` +
+          'does both. Or send them anyway: Send to the FM-1 again within 30 s.', 'bad');
+        return false;
+      }
     }
   }
   say('Sending songs to the FM-1…');
@@ -444,7 +450,8 @@ export function mountSongsUi(root) {
       b('Read songs from the FM-1', async () => { say('Reading songs from the FM-1…'); openSave(await withProgress(hooks.readSave), 'the FM-1'); await namesFromFm1(); }),
       b('Add .lsdsng songs…', () => songIn.click(), {id: 'st-add', disabled: true}), songIn,
       b('Download .sav', () => download(state.sav.bytes, 'lsdj.sav'), {id: 'st-download', disabled: true}),
-      b('Send to the FM-1', sendOpenSave, {id: 'st-send', disabled: true}),
+      arm(b('Send to the FM-1', null, {id: 'st-send', disabled: true}), () => guard(sendOpenSave), {onArm: m => say(m, 'warn'),
+        sure: 'Press again to replace the songs on the FM-1 with these. Export them first (Songs › Back up) if you want to keep them.'}),
       b('Add to the DJ crate', wholeToCrate,
         {id: 'st-crate', disabled: true, title: 'These songs and their LSDj, as one cartridge in the DJ crate, to load onto a deck while the other plays'})),
     el('div', {className: 'row'}, el('span', {className: 'hint', textContent: 'A cartridge per song: '}),

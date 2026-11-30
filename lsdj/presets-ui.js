@@ -5,6 +5,7 @@
 // download(bytes, name, type), firmware() (its id, for files), afterLoad() (read its settings, MIDI, switches and
 // colours again: a preset brings them all).
 import {SLOTS, KEYS, fromSlot, toSlot, presetFile, bankFile, readPresetFile, fileName, summary, cleanName} from './presets.js';
+import {arm} from './arm.js';
 
 const $ = id => document.getElementById(id);
 let deps = null, shown = false, list = null, slots = null, importTo = -1;
@@ -21,7 +22,10 @@ export function initPresets(d) {
     deps.download(new TextEncoder().encode(bankFile(all, deps.firmware())), `lsdj-burrito-presets-${stamp()}.json`, 'application/json');
     return `Exported ${all.filter(Boolean).length} presets (all 8 slots) to one file.`;
   });
-  $('preset-import-pick').onclick = () => { importTo = -1; $('preset-import').click(); };
+  /* two presses when the FM-1 has presets (a file of all 8 replaces them all), not confirm(): it stops the page */
+  arm($('preset-import-pick'), () => { importTo = -1; $('preset-import').click(); }, {
+    when: () => !!list?.names.some(n => n !== null), onArm: m => deps.say('preset-dlg-status', m, 'warn'),
+    sure: 'Press again to choose a file. A file of all 8 replaces every preset on the FM-1 (its empty slots empty them); one preset goes into the first empty slot.'});
   $('preset-import').onchange = e => {
     const file = e.target.files[0]; e.target.value = ''; if (!file) return;
     const to = importTo;
@@ -29,13 +33,11 @@ export function initPresets(d) {
       const f = readPresetFile(await file.text());
       if (f.kind === 'bank') {
         if (to >= 0) throw Error(`${file.name} holds all 8 slots: use Import file… below the list.`);
-        if (!confirm(`Replace all 8 presets on the FM-1 with the ones in ${file.name}? Empty slots in the file empty them on the FM-1.`)) return 'Nothing changed.';
         for (let i = 0; i < SLOTS; i++) await put(l, i, f.presets[i]);
         return `Imported all 8 slots from ${file.name}.`;
       }
       let i = to;
       if (i < 0) { i = (list?.names || []).findIndex(n => n === null); if (i < 0) throw Error('Every slot holds a preset: use Import… on the slot to replace.'); }
-      else if (list?.names[i] && !confirm(`Replace preset ${i + 1} (${list.names[i]}) with ${f.preset.name}?`)) return 'Nothing changed.';
       await put(l, i, f.preset);
       return `Imported ${f.preset.name} into slot ${i + 1} (${KEYS[i]}).`;
     });
@@ -134,22 +136,25 @@ function drawManage() {
     };
     const what = document.createElement('td'); what.className = 'hint'; what.textContent = p ? summary(p) : slots ? 'empty' : '…';
     const acts = document.createElement('td'); acts.className = 'preset-acts';
-    const btn = (text, title, fn, off = false) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.title = title; b.disabled = off || !slots; b.onclick = fn; acts.append(b); };
+    const btn = (text, title, fn, off = false) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.title = title; b.disabled = off || !slots; b.onclick = fn; acts.append(b); return b; };
+    /* replacing or emptying a slot that holds a preset: two presses (arm.js), not confirm() */
+    const sure = (b, fn, text) => arm(b, fn, {when: () => !!p, sure: text, onArm: m => deps.say('preset-dlg-status', m, 'warn')});
     btn('Load', `Load it now (on the FM-1: EDIT, then ${KEYS[i]})`, () => { $('preset-dlg').close(); load(i); }, !p);
-    btn('Keep current here', 'Keep everything the FM-1 has now (effects, settings, MIDI, switches, colours) in this slot', () => {
+    const keep = () => {
       const n = cleanName(name.value) || null;
-      if (p && !confirm(`Replace preset ${i + 1} (${p.name}) with the FM-1's current state?`)) return;
       op('Keeping the current state…', async l => { await l.presetSave(i, n); return `Kept the FM-1's current state in slot ${i + 1}${n ? ` as ${n}` : ''}.`; });
-    });
+    };
+    sure(btn('Keep current here', 'Keep everything the FM-1 has now (effects, settings, MIDI, switches, colours) in this slot', keep), keep,
+      p && `Press again to replace preset ${i + 1} (${p.name}) with the FM-1's current state.`);
     btn('Export', 'Save this preset as a file', () => {
       deps.download(new TextEncoder().encode(presetFile(p, deps.firmware())), fileName(p, i), 'application/json');
       deps.say('preset-dlg-status', `Exported ${p.name} as ${fileName(p, i)}.`, 'ok');
     }, !p);
-    btn('Import…', 'Load a preset file into this slot', () => { importTo = i; $('preset-import').click(); });
-    btn('Clear', 'Empty this slot', () => {
-      if (!confirm(`Empty preset ${i + 1} (${p.name})?`)) return;
-      op('Clearing…', async l => { await put(l, i, null); return `Slot ${i + 1} is empty.`; });
-    }, !p);
+    const importHere = () => { importTo = i; $('preset-import').click(); };
+    sure(btn('Import…', 'Load a preset file into this slot', importHere), importHere,
+      p && `Press again to choose a preset file: it replaces preset ${i + 1} (${p.name}).`);
+    const clear = () => op('Clearing…', async l => { await put(l, i, null); return `Slot ${i + 1} is empty.`; });
+    sure(btn('Clear', 'Empty this slot', clear, !p), clear, p && `Press again to empty preset ${i + 1} (${p.name}).`);
     tr.append(th, Object.assign(document.createElement('td'), {className: 'preset-name'}), what, acts);
     tr.children[1].append(name);
     body.append(tr);

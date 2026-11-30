@@ -54,7 +54,7 @@ export async function runPresetsUiTests() {
   try {
     Object.defineProperty(navigator, 'requestMIDIAccess', {configurable: true,
       value: async () => ({inputs: new Map([['test', input]]), outputs: new Map([['test', output]])})});
-    window.confirm = () => true;
+    window.confirm = () => { throw Error('the browser\'s confirm() used (it stops the page): two presses instead'); };
     HTMLAnchorElement.prototype.click = function () { if (this.download) downloads.push({name: this.download, url: this.href}); else realClick.call(this); };
     await $('connect-btn').onclick();
     assert($('device').textContent.includes('Connected'), $('device').textContent);
@@ -96,7 +96,11 @@ export async function runPresetsUiTests() {
     assert(fromSlot(slots[2]).name === 'LOFI', 'refused: the slot as it was');
     slots[7] = toSlot(preset('LAST')); $('preset-dlg').close(); $('preset-manage').click();
     await until(() => rows()[7].querySelector('input').value === 'LAST' && !acts(7).Clear.disabled, 'LAST shown');
-    acts(7).Clear.click();
+    const clear = acts(7).Clear;
+    clear.click(); await sleep(100);   /* a preset there: the first press only asks (arm.js) */
+    assert(clear.classList.contains('armed') && /Press again to empty preset 8 \(LAST\)/.test(status()) && fromSlot(slots[7])?.name === 'LAST',
+      `armed, nothing cleared: ${clear.textContent} · ${status()}`);
+    clear.click();
     await until(() => slots[7].every(b => b === 0) && rows()[7].querySelector('input').placeholder === 'empty', 'cleared (zeros)');
 
     // 5. Export all, then that file imported back (every slot replaced)

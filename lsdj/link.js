@@ -643,7 +643,7 @@ export function sameFm1(list, info, infoOf = x => x) {
 }
 
 /* Web MIDI: the FM-1's ports (its USB name is Felucca), or every port to choose from. */
-const isFm1Port = p => p.state !== 'disconnected' && /felucca|fm-?1|h.gelton/i.test(`${p.name} ${p.manufacturer}`);
+export const isFm1Port = p => p.state !== 'disconnected' && /felucca|fm-?1|h.gelton/i.test(`${p.name} ${p.manufacturer}`);
 export async function midiPorts() {
   if (!navigator.requestMIDIAccess) throw new LinkError('This browser has no Web MIDI. Use Chrome or Edge.');
   const access = await navigator.requestMIDIAccess({sysex: true});

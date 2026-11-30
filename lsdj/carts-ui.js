@@ -6,6 +6,7 @@
 import {cartridges, cartName, originText, addCartridge, renameCartridge, installCart, crateUses, inBetweenCopies,
   cleanUp, forgetCartridge, matchCart, notePrint, cartSave, setCartSave, clearCartSave, pairSaves, cartColor, setCartColor, setCartArt} from './cartridges.js';
 import {cartFace} from './cart-face.js';
+import {arm} from './arm.js';
 import {labelEditor, imageUrl} from './cart-label.js';
 import {parseSav, songsOf, nameText} from './lsdj-sav.js';
 import {prune} from './backups.js';
@@ -108,23 +109,27 @@ export async function fm1Cartridge() {
   return {fm1: info.fm1, cart: m?.cart ?? null, kits: m?.kits ?? null};
 }
 /* before an install from Install (install-ui.js): an LSDj on the FM-1 that isn't kept here would be gone for good
-   with any kits only it has, so a copy is offered first. -> false: stop (nothing installed) */
+   with any kits only it has, so a copy is kept first, without asking (0.9.98-dev.31: no confirm(), it stops the
+   page; reading changes nothing on the FM-1). -> false: stop (nothing installed) */
+let copyFailed = null;   /* {fm1, at}: the copy before an install failed; Install again soon goes on without one */
 export async function keepBeforeInstall(log = () => {}) {
   let r;
   try { r = await fm1Cartridge(); }
   catch (e) { log(`Couldn't tell which LSDj the FM-1 has (${e.message}): no copy of it was kept first.`); return true; }
   if (r.cart) { log(`${r.fm1} has ${cartName(r.cart)}: it's kept in Cartridges.`); return true; }
-  if (!confirm(`${r.fm1} has an LSDj that isn't kept in this browser. Any kits only it has would be gone for good after this install.\n\n` +
-    'OK: keep a copy in Cartridges first (read from the FM-1; nothing is written to it).\nCancel: install without a copy.')) {
-    log(`${r.fm1}: installing without a copy of its LSDj (you chose to).`); return true;
+  if (copyFailed?.fm1 === r.fm1 && Date.now() - copyFailed.at < 120000) {
+    copyFailed = null;
+    log(`${r.fm1}: installing without a copy of its LSDj (Install pressed again after the copy failed).`); return true;
   }
+  log(`${r.fm1} has an LSDj that isn't kept in this browser: any kits only it has would be gone after this install, so a copy is kept first.`);
   try {
     log(`Reading the LSDj on ${r.fm1} to keep a copy…`);
     const c = await readAndKeep();
     log(`Kept ${cartName(c)} in Cartridges.`);
     return true;
   } catch (e) {
-    log(`The copy couldn't be read (${e.message}). Nothing was installed.`);
+    copyFailed = {fm1: r.fm1, at: Date.now()};
+    log(`The copy couldn't be read (${e.message}). Nothing was installed. Install again within 2 minutes to install without a copy.`);
     return false;
   }
 }
@@ -186,10 +191,7 @@ function card(c, byId) {
   const facts = [`LSDj ${lsdjLabel(c.bytes)}`, plural(kits.length, 'kit'),
     c.kits ? `Install puts ${c.kits.length} on the FM-1` : null, originText(c, byId),
     `added ${new Date(c.added).toLocaleDateString([], {dateStyle: 'medium'})}`].filter(Boolean).join(' · ');
-  const forget = async () => {
-    if (!confirm(`Forget ${cartName(c)}? It's removed from this browser only: your own files stay where they are.`)) return;
-    await forgetCartridge(c.id); say(`Forgot ${cartName(c)}.`, 'ok');
-  };
+  const forget = async () => { await forgetCartridge(c.id); say(`Forgot ${cartName(c)}.`, 'ok'); };
   /* the one cartridge (cart-face.js): its artwork or colour and initials, its name (edited on the strip); the artwork
      window opens the label editor */
   const shown = cartName(c).replace(/\.gbc?$/i, '');   /* (the label without .gb) */
@@ -225,7 +227,9 @@ function card(c, byId) {
       btn('Use in Songs & kits', () => { document.dispatchEvent(new CustomEvent('songs-this-cart', {detail: {id: c.id}})); location.hash = '#songtools'; },
         {title: 'Kit and sample names for your songs from this LSDj'}),
       btn('Download .gb', () => download(c.bytes, fileName(c))),
-      btn('Forget', forget, {disabled: !!crate, title: crate ? 'A DJ crate card plays it: remove the card first' : 'Remove it from this browser'}))));
+      arm(btn('Forget', forget, {disabled: !!crate, title: crate ? 'A DJ crate card plays it: remove the card first' : 'Remove it from this browser'}),
+        () => guard(forget), {sure: `Press again to forget ${cartName(c)}: it's removed from this browser only, your own files stay where they are.`,
+          onArm: m => say(m, 'warn')}))));
 }
 /* the cartridge's songs (its .sav): what they are, add or replace, download, remove */
 function songsLine(c) {
@@ -241,7 +245,6 @@ function songsLine(c) {
     const input = el('input', {type: 'file', accept: '.sav', hidden: true});
     input.onchange = () => guard(async () => {
       const f = input.files[0]; if (!f) return;
-      if (s && !confirm(`Replace the songs kept with ${cartName(c)} (${s.name}) with ${f.name}?`)) return;
       await setCartSave(c.id, new Uint8Array(await f.arrayBuffer()), f.name);
       say(`${f.name} is kept with ${cartName(c)}: Install puts it on the FM-1 with this LSDj.`, 'ok');
     });
@@ -249,10 +252,12 @@ function songsLine(c) {
   };
   return el('div', {className: 'row cart-songs'},
     el('span', {className: 'hint'}, el('b', {textContent: 'Songs: '}), what), ' ',
-    btn(s ? 'Replace .sav…' : 'Add .sav…', pick, {title: 'The songs that go on the FM-1 with this LSDj, like a cartridge\'s save'}),
+    arm(btn(s ? 'Replace .sav…' : 'Add .sav…', pick, {title: 'The songs that go on the FM-1 with this LSDj, like a cartridge\'s save'}),
+      () => guard(pick), {when: () => !!s, onArm: m => say(m, 'warn'),
+        sure: () => `Press again to choose a .sav: it replaces the songs kept with ${cartName(c)} (${s.name}).`}),
     s ? btn('Download .sav', () => download(s.bytes, s.name.replace(/(\.sav)?$/i, '.sav'))) : null,
-    s ? btn('Remove', async () => { if (confirm(`Remove the songs kept with ${cartName(c)} (${s.name})? Download them first to keep them.`)) await clearCartSave(c.id); },
-      {title: 'Install then leaves the FM-1\'s songs as they are'}) : null);
+    s ? arm(btn('Remove', null, {title: 'Install then leaves the FM-1\'s songs as they are'}), () => guard(() => clearCartSave(c.id)),
+      {onArm: m => say(m, 'warn'), sure: `Press again to remove the songs kept with ${cartName(c)} (${s.name}). Download them first to keep them.`}) : null);
 }
 async function draw() {
   const box = root?.querySelector('#carts-list');
@@ -269,16 +274,41 @@ async function draw() {
       : el('p', {className: 'warn', textContent: 'No cartridges yet: add your LSDj .gb file, or read the one on your FM-1.'}),
     copies.length ? el('p', {className: 'row'}, el('span', {className: 'hint', textContent: `${plural(copies.length, 'copy')} left by kit edits (each edit keeps a copy). `}),
       btn(`Clean up ${plural(copies.length, 'copy')}`, async () => {
-        if (!confirm(`Forget these in-between copies?\n\n${copies.map(cartName).join('\n')}\n\nThe newest version of each and the cartridge it started from stay. Copies you named, Install's and the crate's stay too.`)) return;
-        await cleanUp(copies, list); say(`Cleaned up ${plural(copies.length, 'copy')}.`, 'ok');
-      })) : null,
+        await cleanUp(copies, list);
+        say(`Cleaned up ${plural(copies.length, 'copy')}: ${copies.map(cartName).join(', ')}. The newest version of each and the cartridge it started from stay.`, 'ok');
+      }, {title: `Forget ${copies.map(cartName).join(', ')}. The newest version of each and the cartridge it started from stay; copies you named, Install's and the crate's stay too.`})) : null,
     el('h3', {className: 'subhead', textContent: '.kit files'}),
     kitFiles.length ? el('ul', {className: 'sets-lib'}, ...kitFiles.map(k => el('li', {}, `${k.name}: kit ${parseKit(k.bytes).name} `,
       btn('Put in Install\'s LSDj', () => { document.dispatchEvent(new CustomEvent('install-this-kit', {detail: {bytes: k.bytes.subarray(0, BANK), name: k.name}})); },
         {title: 'Into the first empty kit slot of the LSDj chosen in Install (a new copy)'}), ' ',
-      btn('Forget', async () => { if (confirm(`Forget ${k.name}?`)) await removeFromLibrary(k.id); }))))
+      arm(btn('Forget', null), () => guard(() => removeFromLibrary(k.id)), {onArm: m => say(m, 'warn'), sure: `Press again to forget ${k.name}.`}))))
       : el('p', {className: 'hint', textContent: 'None. Add .kit files to put them in an LSDj, or for Sets to find kits your songs play.'}));
   void drawStorage();
+}
+/* to another browser, computer or the desktop app (page-data.js): everything kept here plus the page's settings */
+function moveRow() {
+  const input = el('input', {type: 'file', accept: '.json,application/json', hidden: true});
+  input.onchange = () => {
+    const f = input.files[0]; input.value = '';
+    if (f) guard(async () => {
+      say(`Loading ${f.name}…`);
+      const {loadPageData} = await import('./page-data.js');
+      const r = await loadPageData(await f.text());
+      say(`Loaded ${f.name}: ${plural(r.files, 'file')} (${r.added} new here) and ${plural(r.settings, 'setting')}. The page starts again in a moment to use them.`, 'ok');
+      setTimeout(() => location.reload(), 2500);
+    });
+  };
+  return el('div', {className: 'row carts-move'},
+    el('h3', {className: 'subhead', textContent: 'Move to another browser or the desktop app'}),
+    el('p', {className: 'hint', textContent: 'One file with everything this page keeps here: these cartridges and their songs, .kit files, pictures, song backups, and the page\'s own settings (the DJ layout\'s mixer and learned pads, colours, views). Nothing on the FM-1: that is Settings › Back up settings….'}),
+    btn('Save this page\'s data…', async () => {
+      say('Gathering everything kept here…');
+      const {savePageData} = await import('./page-data.js');
+      const r = await savePageData();
+      download(r.bytes, r.name);
+      say(`Saved ${r.name}: ${plural(r.files, 'file')} and ${plural(r.settings, 'setting')}. Load it in the other browser or the desktop app (Cartridges › Load page data…).`, 'ok');
+    }), ' ',
+    btn('Load page data…', () => input.click(), {title: 'Adds the file\'s cartridges and files, sets its settings; what is here already stays'}), input);
 }
 async function drawStorage() {
   const p = root?.querySelector('#carts-storage');
@@ -327,7 +357,8 @@ export function mountCarts(box) {
     el('p', {id: 'carts-fm1', className: 'row'}),
     el('p', {id: 'carts-status', className: 'hint', role: 'status'}),
     el('p', {id: 'carts-storage', className: 'warn', hidden: true}),
-    el('div', {id: 'carts-list'}));
+    el('div', {id: 'carts-list'}),
+    moveRow());
   document.addEventListener('kit-library', () => void draw());
   document.addEventListener('kit-library-trouble', () => void drawStorage());
   window.addEventListener('storage', e => { if (e.key === 'dj-crate') void draw(); });

@@ -48,7 +48,7 @@ export function imageUrl(id, bytes) {
    Re-crop… (from the picture kept with it), No picture.
    {color, hasImage, name, meta}; onColor(color), onArt({img, src}) (the crop's and the original's JPEG bytes),
    onNoImage(), original(): the kept original's bytes or null (no Re-crop…), onError(message) */
-export function labelEditor({color, hasImage, name = 'Cart', meta = '', onColor, onArt, onNoImage, original = null, onError = m => alert(m)}) {
+export function labelEditor({color, hasImage, name = 'Cart', meta = '', onColor, onArt, onNoImage, original = null, onError = m => console.error(m)}) {   /* (every caller passes onError) */
   const crop = async source => {
     try {
       const {cropArtwork} = await import('./cart-crop.js');

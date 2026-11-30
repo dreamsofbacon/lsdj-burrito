@@ -169,7 +169,7 @@ export async function runDevicesUiTests() {
 /* Install with two FM-1s plugged in (0.9.98-dev.19): it asks which (Colin: it took whichever answered first). Each
    shows its number on its screen while asked (IDENTIFY; FM-1 2's older firmware can't: its row says so), nothing is
    picked until one is chosen, the page then uses that one and Install's question names it; Cancel installs nothing.
-   The question is answered No here: nothing is written to either FM-1. */
+   Install takes two presses; its own MIDI request is refused here, so nothing is written to either FM-1. */
 export async function runInstallChooserUiTests() {
   assert(['localhost', '127.0.0.1'].includes(location.hostname), 'Use a fresh local preview, never a real device');
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'requestMIDIAccess'), realConfirm = window.confirm;
@@ -198,8 +198,14 @@ export async function runInstallChooserUiTests() {
     t.items.add(new File([bytes], 'test.fwsc')); $('fw-file').files = t.files; await $('fw-file').onchange({target: $('fw-file')});
     await until(() => !$('fw-install').disabled, `Install ready: ${$('fw-status').textContent}`);
 
-    /* Install: which one? */
-    let done = $('fw-install').onclick();
+    /* Install: two presses (arm.js), the warning between them; then which one? */
+    const press2 = () => {
+      $('fw-install').onclick();
+      assert($('fw-install').classList.contains('armed') && /Press again to install/.test($('fw-status').textContent) && !dialog(),
+        `the first press only warns: ${$('fw-install').textContent} · ${$('fw-status').textContent}`);
+      return $('fw-install').onclick();
+    };
+    let done = press2();
     await until(() => dialog()?.open, 'asked which FM-1');
     const rows = () => [...dialog().querySelectorAll('.fm1-row')].map(r => r.textContent);
     assert(rows().length === 2 && /^1FM-1 1 · LSDj-AAA/.test(rows()[0]) && /^2FM-1 2 · LSDj-BBB/.test(rows()[1]), `the rows: ${rows()}`);
@@ -213,19 +219,64 @@ export async function runInstallChooserUiTests() {
     await until(() => A.idents.some(x => x[1] === 0), `A's number taken away: ${JSON.stringify(A.idents)}`);
 
     /* again, FM-1 2 chosen: the page uses it, the question names it; No: nothing written */
-    done = $('fw-install').onclick();
+    done = press2();
     await until(() => dialog()?.open, 'asked again');
     dialog().querySelectorAll('input')[1].click();
     assert(!ok.disabled || !dialog().querySelector('button.primary').disabled, 'Install on is on');
     assert(dialog().querySelector('button.primary').textContent === 'Install on FM-1 2', `the button: ${dialog().querySelector('button.primary').textContent}`);
+    /* (choosing it is the last word now: the install goes on. Its own MIDI request refused here, so it stops before
+       writing anything: "Nothing was installed") */
+    let usedB = false;
+    const watch = setInterval(() => { usedB ||= using(B); }, 5);
+    Object.defineProperty(navigator, 'requestMIDIAccess', {configurable: true, value: async () => { throw Error('refused in the test'); }});
     dialog().querySelector('button.primary').click(); await done;
-    assert(using(B), `the page uses FM-1 2 now: ${$('device').textContent}`);
-    assert(asked.some(m => /^Install .* on FM-1 2\?/.test(m)), `the question names it: ${asked.map(m => m.split('\n')[0])}`);
+    clearInterval(watch);
+    assert(usedB, `the page used FM-1 2: ${$('device').textContent}`);
+    assert(/MIDI access was blocked.*Nothing was installed/.test($('fw-status').textContent), `stopped: ${$('fw-status').textContent}`);
+    assert(!asked.length, `the browser's confirm() never used: ${asked.map(m => m.split('\n')[0])}`);
     assert(/Installing on FM-1 2 \(LSDj-BBB, FM-1_981\): chosen of 2/.test($('fw-log').textContent), 'the Log says which');
     const writes = [...A.other, ...B.other].filter(op => [OP.BEGIN, OP.CHUNK, OP.COMMIT, 0x08, 0x09, 0x0A, 0x0B].includes(op));   /* the song import, the swap */
     assert(!writes.length, `nothing written: ${writes}`);
     assert(crashed().length === 1 && A.restartAsked === 1, `asked and said once: ${A.restartAsked}, ${crashed().length}`);
-    return 'PASS a crash restart said in the Log (RESTART), Install with two FM-1s: asks which (each its number on its screen, an older one says it can\'t), none picked until chosen, Cancel installs nothing, the one chosen used and named, nothing written when the question is answered No';
+    return 'PASS a crash restart said in the Log (RESTART), Install with two FM-1s: asks which (each its number on its screen, an older one says it can\'t), none picked until chosen, Cancel installs nothing, Install takes two presses (never confirm()), the one chosen used and named, nothing written when the install stops';
+  } finally {
+    window.confirm = realConfirm;
+    dialog()?.remove();
+    if (descriptor) Object.defineProperty(navigator, 'requestMIDIAccess', descriptor);
+    else delete navigator.requestMIDIAccess;
+  }
+}
+
+/* Install pressed before Connect with three FM-1s plugged in, one of them not answering (Colin, 0.9.98-dev.31: it said
+   "More than one FM-1 answered" instead of asking): counted by their ports, asked which, the two that answered
+   listed and the third said; Cancel: nothing written, nothing sent to the silent one. */
+export async function runInstallCountUiTests() {
+  assert(['localhost', '127.0.0.1'].includes(location.hostname), 'Use a fresh local preview, never a real device');
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'requestMIDIAccess'), realConfirm = window.confirm;
+  const A = fm1(1, 'LSDj-AAA', 'FM-1_998'), B = fm1(2, 'LSDj-BBB', 'FM-1_998'), C = fm1(3, 'LSDj-CCC', 'FM-1_998');
+  C.silent = true;
+  const access = new EventTarget();
+  access.inputs = new Map([['a', A.input], ['b', B.input], ['c', C.input]]);
+  access.outputs = new Map([['a', A.output], ['b', B.output], ['c', C.output]]);
+  const dialog = () => document.querySelector('dialog.choose-fm1');
+  try {
+    Object.defineProperty(navigator, 'requestMIDIAccess', {configurable: true, value: async () => access});
+    window.confirm = () => { throw Error('confirm() used'); };
+    assert(!document.body.classList.contains('connected'), 'not connected first');
+    const bytes = new Uint8Array(await (await fetch('lsdj/fm1-lsdj-template.fwsc')).arrayBuffer()), t = new DataTransfer();
+    t.items.add(new File([bytes], 'test.fwsc')); $('fw-file').files = t.files; await $('fw-file').onchange({target: $('fw-file')});
+    await until(() => !$('fw-install').disabled, `Install ready: ${$('fw-status').textContent}`);
+    $('fw-install').onclick();
+    const done = $('fw-install').onclick();
+    await until(() => dialog()?.open, `asked which FM-1, not refused: ${$('fw-status').textContent}`, 15000);
+    const rows = [...dialog().querySelectorAll('.fm1-row')].map(r => r.textContent);
+    assert(rows.length === 2 && rows.some(r => /LSDj-AAA/.test(r)) && rows.some(r => /LSDj-BBB/.test(r)), `the two that answered: ${rows}`);
+    assert(/3 FM-1s are plugged in/.test(dialog().textContent) && /1 more FM-1 plugged in didn't answer/.test(dialog().textContent), `the silent one said: ${dialog().textContent}`);
+    [...dialog().querySelectorAll('button')].find(b => b.textContent === 'Cancel').click(); await done;
+    assert(/Nothing was installed/.test($('fw-status').textContent), `cancelled: ${$('fw-status').textContent}`);
+    const writes = [...A.other, ...B.other, ...C.other].filter(op => [OP.BEGIN, OP.CHUNK, OP.COMMIT].includes(op));
+    assert(!writes.length && !C.other.length, `nothing written, nothing to the silent one: ${writes} ${C.other}`);
+    return 'PASS Install before Connect with three FM-1s plugged in, one silent: counted by ports, the question (not "More than one FM-1 answered"), the two that answered listed, the silent one said, Cancel writes nothing';
   } finally {
     window.confirm = realConfirm;
     dialog()?.remove();

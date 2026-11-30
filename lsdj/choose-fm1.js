@@ -8,8 +8,9 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const SHOW_S = 12, AGAIN_MS = 8000;   /* each shows its number 12 s, asked again every 8 s while the dialog is open */
 
 /* fm1s: [{key, no, title, firmware, inUse}]; identify(key, no, seconds) -> true shown, false it can't (older firmware),
-   throws when it doesn't answer. -> the key chosen, or null (cancelled). Nothing is picked until one is chosen. */
-export function chooseFm1({fm1s, identify = async () => false, product = 'this firmware'}) {
+   throws when it doesn't answer. silent: FM-1s plugged in that didn't answer (not in fm1s, said under the list).
+   -> the key chosen, or null (cancelled). Nothing is picked until one is chosen. */
+export function chooseFm1({fm1s, identify = async () => false, product = 'this firmware', silent = 0}) {
   return new Promise(resolve => {
     const dlg = el('dialog', {className: 'choose-lsdj choose-fm1'});
     const list = el('div', {className: 'choose-list', role: 'radiogroup'});
@@ -42,8 +43,9 @@ export function chooseFm1({fm1s, identify = async () => false, product = 'this f
     };
     dlg.append(
       el('h3', {textContent: 'Which FM-1 gets the firmware?'}),
-      el('p', {className: 'hint', textContent: `${fm1s.length} FM-1s are plugged in. Each one shows its number big on its screen: choose the one to install ${product} on. Nothing is written to the others.`}),
+      el('p', {className: 'hint', textContent: `${fm1s.length + silent} FM-1s are plugged in. Each one shows its number big on its screen: choose the one to install ${product} on. Nothing is written to the others.`}),
       list,
+      silent ? el('p', {className: 'warn', textContent: `${silent} more FM-1${silent > 1 ? 's' : ''} plugged in didn't answer (busy, starting, or in update mode), so ${silent > 1 ? 'they aren\'t' : 'it isn\'t'} listed. Nothing goes to ${silent > 1 ? 'them' : 'it'}. To install on ${silent > 1 ? 'one of them' : 'it'}, Cancel, wait a moment and press Install again.`}) : null,
       el('div', {className: 'row'}, ok, el('button', {type: 'button', textContent: 'Cancel', onclick: () => finish(null)})));
     dlg.addEventListener('cancel', e => { e.preventDefault(); finish(null); });
     document.body.append(dlg);
