@@ -302,14 +302,18 @@ function hangLoad(o) {
   return '; ' + parts.join('; ');
 }
 /* 0.9.98-dev.31: what the stall rescue did about a hang (link.js rescueAt), for its Log line ('' before dev.31) */
-function rescueText(x) {
+function rescueText(x, pc) {
   if (!x) return '';
+  /* (dev.34) the last stall's steps are this hang's only if that stall is this hang: still running at it, or on its PC
+     within the 6 s before. Not so (Colin's Log 2026-11-30 22:02: the steps of a stall freed minutes earlier read as
+     "held CPU1, and none of it freed CPU0"): never started on it, and why */
+  const mine = x.stage > 0 || (pc != null && x.lastPc != null && Math.abs(x.lastPc - pc) <= 16 && x.agoMs != null && x.agoMs < 7000) || x.stalls == null;
   const done = [x.steps.read && 'read the stuck code', x.steps.hold && 'held CPU1', x.steps.cache && 'cleared the instruction cache', x.steps.stop && 'stopped CPU1'].filter(Boolean);
   /* (dev.33: why, from the firmware's own state at the hang: x.gate) */
   const g = x.gate, why = !g ? 'CPU1 not running, or CPU0 not on one PC'
     : !g.cpu1 ? 'CPU1 not running' : g.parked ? `CPU1 parked by the main code${g.parkedBy ? ` for ${g.parkedBy}` : ''}`
     : g.waiting ? 'in its 1 s wait after a try that freed nothing' : !g.stuck ? 'CPU0 not seen on one PC' : 'no reason recorded';
-  const what = !done.length ? `the stall rescue never started on it (${why})`
+  const what = !done.length || !mine ? `the stall rescue never started on it (${why})`
     : `the stall rescue ${done.length > 1 ? `${done.slice(0, -1).join(', ')} and ${done.at(-1)}` : done[0]}${x.stage ? ` (still at step ${x.stage})` : ''}, and none of it freed CPU0`;
   const h = v => `0x${v.toString(16).toUpperCase().padStart(8, '0')}`;
   const more = x.stalls == null ? '' : `; the last stall it started was at ${h(x.lastPc)}${x.agoMs == null ? '' : `, ${(x.agoMs / 1000).toFixed(2)} s before the hang`}; ${x.stalls} stalls started since power-on, ${x.restuck} stuck again while CPU1 was held`;
@@ -414,7 +418,7 @@ async function checkRestarts() {
       if (k && !k.running && connected && !virtual && sameDev(d, current)) say('device', `${who}: CPU1 is off (R${k.reason}). Turn it off and on, or the sound may crackle.`, 'warn');
       continue;
     }
-    const what = r.why === 'hang' && c ? `a hang: CPU0 stuck at ${hex(c.pc)} for about 6 s (${c.rets ? `handling link op 0x${(c.rets & 0x3F).toString(16).toUpperCase().padStart(2, '0')}` : 'no link op'}; CPU1 heartbeat ${hex(c.sp)}; P33 timeouts since boot ${c.emu}; main-loop passes in its last 6 s ${c.dbg} (hundreds at most: stuck or starved; hundreds of thousands: it ran without feeding)${hangLoad(c.load)}${rescueText(c.rescue)}; after ${Math.round(c.uptimeMs / 1000)} s running; crash ${c.count} since power-on)`
+    const what = r.why === 'hang' && c ? `a hang: CPU0 stuck at ${hex(c.pc)} for about 6 s (${c.rets ? `handling link op 0x${(c.rets & 0x3F).toString(16).toUpperCase().padStart(2, '0')}` : 'no link op'}; CPU1 heartbeat ${hex(c.sp)}; P33 timeouts since boot ${c.emu}; main-loop passes in its last 6 s ${c.dbg} (hundreds at most: stuck or starved; hundreds of thousands: it ran without feeding)${hangLoad(c.load)}${rescueText(c.rescue, c.pc)}; after ${Math.round(c.uptimeMs / 1000)} s running; crash ${c.count} since power-on)`
       : r.why === 'crash' && c ? `a crash at ${hex(c.pc)} (vector ${c.vec}, return ${hex(c.rets)}, after ${Math.round(c.uptimeMs / 1000)} s running; crash ${c.count} since power-on${c.early ? `, ${c.early} right after start` : ''}; emu ${hex(c.emu)} dbg ${hex(c.dbg)}); ${cause.text}`
       : cause.text;
     const text = `${who} restarted by itself: ${what}${cpuText}. If its CPU meter shows R0 or R1, LSDj runs on CPU0 now (the sound may crackle) until it's turned off and on.`;
