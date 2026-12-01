@@ -477,7 +477,7 @@ export class Link {
     /* (0.9.98-dev.23: words 13-17, the record's psr and ETM trace; a hang's load figures in them) */
     /* (0.9.98-dev.24: words 18-25, a hang's last 8 seconds of load and speed test, oldest first -> load.history) */
     /* (0.9.98-dev.31: words 26-27, the stall rescue at a hang -> crash.rescue: rescueAt) */
-    if (![11, 12, 17, 25, 27, 29].some(n => r.data.length === 1 + 4 * n)) throw new LinkError('Invalid restart information from the FM-1.');
+    if (![11, 12, 17, 25, 27, 29, 31].some(n => r.data.length === 1 + 4 * n)) throw new LinkError('Invalid restart information from the FM-1.');
     const w = Array.from({length: (r.data.length - 1) / 4}, (_, i) => rd32(r.data, 1 + 4 * i));
     const [count, vec, pc, rets, emu, dbg, sp, uptimeMs, early, p3, rst, c1, psr, e0, e1, e2, e3] = w;
     const load = vec === 254 && psr != null ? {share: psr / 10, scanUs: Math.round((e0 & 0xFFFF) / 24), audUs: Math.round((e0 >>> 16) / 24),
@@ -485,8 +485,13 @@ export class Link {
       history: w.length >= 25 ? w.slice(17, 25).map(speedFrom).filter(Boolean) : null} : null;
     const cpu1 = c1 == null ? null : {running: !!(c1 & 1), reason: c1 >> 8 & 255, tries: c1 >> 16 & 255, guard: !!(c1 >> 24 & 1), p33: c1 >>> 25};   /* (p33: P33 timeouts since boot, at most 127) */
     /* (0.9.98-dev.20: 3 a hang, the hang recorder's: CPU0 stuck about 6 s; the record's vector 254, rets the link op) */
-    const rescue = vec === 254 && w.length >= 27 ? rescueAt(w[25], w[26], w[27], w[28]) : null;
-    return {why: [null, 'crash', 'watchdog', 'hang'][r.data[0]] ?? null, crash: count ? {count, vec, pc, rets, emu, dbg, sp, uptimeMs, early, load, rescue} : null, p3, rst, cpu1};
+    /* (dev.33: word 27 is CPU1's fault causes, no longer the branch trace register: 0 to rescueAt) */
+    const rescue = vec === 254 && w.length >= 27 ? rescueAt(w[25], w.length >= 31 ? 0 : w[26], w[27], w[28], w.length >= 31) : null;
+    /* (0.9.98-dev.33: CPU1's last fault since power-on, from the fault handler's frame: words 30-31 its PC and return
+       address, word 27 its cause bits packed (firmware lsdj_restart) -> cpu1Fault {pc, rets, emu (EMU_MSG), dbg (DBG_MSG),
+       count (since power-on, 15 at most)}; null: none, or before dev.33) */
+    const cpu1Fault = w.length >= 31 && (w[29] || w[26]) ? cpu1FaultFrom(w[29], w[30], w[26]) : null;
+    return {why: [null, 'crash', 'watchdog', 'hang'][r.data[0]] ?? null, crash: count ? {count, vec, pc, rets, emu, dbg, sp, uptimeMs, early, load, rescue} : null, p3, rst, cpu1, cpu1Fault};
   }
   /* 0.9.98-dev.6, the presets (firmware/lsdj_presets.h, lsdj/presets.js); INFO's presets says the FM-1 has them.
      The list: {current (0..7, null none), names: [8, null = empty]} */
@@ -519,6 +524,14 @@ export class Link {
   }
 }
 
+/* 0.9.98-dev.33: CPU1's fault, unpacked (EMU_MSG bits 0-3, 8, 16-20; DBG_MSG bits 4-21), with the SDK's names (debug.c) */
+const EMU_NAMES = {0: 'misaligned access', 1: 'illegal instruction', 2: 'divide by zero', 3: 'stack overflow (stack limit)', 8: 'ETM watchpoint',
+  16: 'FPU invalid', 17: 'FPU infinity', 18: 'FPU tiny', 19: 'FPU huge', 20: 'FPU inexact'};
+export function cpu1FaultFrom(pc, rets, packed) {
+  const emu = ((packed & 15) | (packed >>> 4 & 1) << 8 | (packed >>> 5 & 31) << 16) >>> 0, dbg = ((packed >>> 10 & 0x3FFFF) << 4) >>> 0;
+  return {pc: pc >>> 0, rets: rets >>> 0, emu, dbg, count: packed >>> 28,
+          causes: Object.keys(EMU_NAMES).filter(b => emu >>> b & 1).map(b => EMU_NAMES[b])};
+}
 /* LIVE's 0.9.98 bytes after the battery (none before): {rows, songRows (per channel), sync ('off' | 'lsdj' |
    'midi' | 'keybd'), live (SEQ live mode), level (page volume), chainPos, chainLen (0.9.98-dev.12, per channel: the
    phrase of its chain it plays, 0..15, and the chain's phrases, 1..16; null before)}; unknown: null */
@@ -544,17 +557,25 @@ const CPU1_WHY = {1: 'stalled', 2: 'fault', 3: 'no-start', 4: 'no-park', 5: 'kep
 export function cpu1From(w, pc, ago) {
   return {relaunched: w & 255, reboots: w >>> 8 & 255, why: CPU1_WHY[w >>> 16 & 7] ?? null, silent: !!(w >>> 19 & 1),
           before: !!(w >>> 20 & 1), pc: pc >>> 0, agoS: ago === 0xFFFF ? null : ago,
-          cacheFreed: w >>> 24 & 63};   /* (0.9.98-dev.31: stalls the stall rescue freed by clearing the instruction cache) */
+          cacheFreed: w >>> 24 & 63,   /* (0.9.98-dev.31: stalls the stall rescue freed by clearing the instruction cache) */
+          retry: !!(w >>> 30 & 1)};   /* (0.9.98-dev.33: silent, but CPU1 is tried again a minute in) */
 }
 /* 0.9.98-dev.31, the stall rescue at a hang (firmware board.c hang_check; RESTART's words 26-27) -> {steps (the last
    stall's: read the stuck code, held CPU1, cleared the instruction cache, stopped CPU1), stage (0 none running, 1..4),
    since power-on: fail (not freed), cache, hold, touch (freed by each; 63 at most), cpu1Pc (CPU1's last branch then)} */
 /* (0.9.98-dev.32, words 28-29: the last stall's pc, stalls started since power-on, stuck again while held (restuck),
    and how long before the hang the last one started (agoMs, 10 ms steps; null: none, or 41 s or more); null before) */
-export function rescueAt(r, pc, lastPc, more) {
+/* (0.9.98-dev.33, gate: why the rescue could or couldn't start, at the hang: word 28's top 7 bits and word 26's bit 7
+   (firmware hang_check) -> {stuck (CPU0 on one PC for it), cpu1 (running), parked (by the main code), held (by the
+   rescue), waiting (its 1 s after a try that freed nothing), parkedBy (who parked CPU1 last)}; lastPc then in 25 bits) */
+const PARK_SITES = [null, 'stopping CPU1', 'a flash write (a save)', 'the effects store', 'a row cue'];
+export function rescueAt(r, pc, lastPc, more, gate = false) {
   return {steps: {read: !!(r & 1), hold: !!(r & 2), cache: !!(r & 4), stop: !!(r & 8)}, stage: r >>> 4 & 7,
     fail: r >>> 8 & 63, cache: r >>> 14 & 63, hold: r >>> 20 & 63, touch: r >>> 26 & 63, cpu1Pc: pc >>> 0,
-    lastPc: lastPc == null ? null : lastPc >>> 0, stalls: more == null ? null : more & 4095, restuck: more == null ? null : more >>> 12 & 255,
+    lastPc: lastPc == null ? null : gate ? (lastPc & 0xFFFFFF) === 0 && !(lastPc >> 24 & 1) ? 0 : ((lastPc >> 24 & 1 ? 0x01000000 : 0x02000000) | lastPc & 0xFFFFFF) >>> 0 : lastPc >>> 0,
+    gate: !gate ? null : {stuck: !!(r >> 7 & 1), cpu1: !!(lastPc >> 25 & 1), parked: !!(lastPc >> 26 & 1), held: !!(lastPc >> 27 & 1),
+      waiting: !!(lastPc >> 28 & 1), parkedBy: PARK_SITES[lastPc >>> 29] ?? null},
+    stalls: more == null ? null : more & 4095, restuck: more == null ? null : more >>> 12 & 255,
     agoMs: more == null || (more >>> 20) === 4095 ? null : (more >>> 20) * 10};
 }
 

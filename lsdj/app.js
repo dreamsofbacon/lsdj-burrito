@@ -305,11 +305,17 @@ function hangLoad(o) {
 function rescueText(x) {
   if (!x) return '';
   const done = [x.steps.read && 'read the stuck code', x.steps.hold && 'held CPU1', x.steps.cache && 'cleared the instruction cache', x.steps.stop && 'stopped CPU1'].filter(Boolean);
-  const what = !done.length ? 'the stall rescue never started on it (CPU1 not running, or CPU0 not on one PC)'
+  /* (dev.33: why, from the firmware's own state at the hang: x.gate) */
+  const g = x.gate, why = !g ? 'CPU1 not running, or CPU0 not on one PC'
+    : !g.cpu1 ? 'CPU1 not running' : g.parked ? `CPU1 parked by the main code${g.parkedBy ? ` for ${g.parkedBy}` : ''}`
+    : g.waiting ? 'in its 1 s wait after a try that freed nothing' : !g.stuck ? 'CPU0 not seen on one PC' : 'no reason recorded';
+  const what = !done.length ? `the stall rescue never started on it (${why})`
     : `the stall rescue ${done.length > 1 ? `${done.slice(0, -1).join(', ')} and ${done.at(-1)}` : done[0]}${x.stage ? ` (still at step ${x.stage})` : ''}, and none of it freed CPU0`;
   const h = v => `0x${v.toString(16).toUpperCase().padStart(8, '0')}`;
   const more = x.stalls == null ? '' : `; the last stall it started was at ${h(x.lastPc)}${x.agoMs == null ? '' : `, ${(x.agoMs / 1000).toFixed(2)} s before the hang`}; ${x.stalls} stalls started since power-on, ${x.restuck} stuck again while CPU1 was held`;
-  return `; ${what}; since power-on it had freed ${x.hold + x.touch + x.cache} (${x.hold} by holding CPU1, ${x.touch} by reading, ${x.cache} by clearing the cache) and not freed ${x.fail}; CPU1 last at ${h(x.cpu1Pc)}${more}`;
+  /* (CPU1 last at: from dev.33 0, CPU1's branch trace register before, which wasn't where CPU1 was: left out) */
+  const c1 = x.cpu1Pc ? `; CPU1's branch trace register ${h(x.cpu1Pc)}` : '';
+  return `; ${what}; since power-on it had freed ${x.hold + x.touch + x.cache} (${x.hold} by holding CPU1, ${x.touch} by reading, ${x.cache} by clearing the cache) and not freed ${x.fail}${c1}${more}`;
 }
 /* one second of the speed test (link.js speedFrom), short */
 const speedSecond = s => `interrupts ${s.share}%, sound ${s.audUs} µs, RAM loop ${s.spinUs} µs, screen reads ${s.sramUs} µs, flash reads ${s.flashUs} µs`;
@@ -345,13 +351,23 @@ function noteCpu1(d, l) {
   if (was && was.relaunched === c.relaunched && was.reboots === c.reboots && was.silent === c.silent) return;
   if (!was && !c.why) return;
   const who = `FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware})`;
-  const at = `${CPU1_CAUSE[c.why] || 'stopped'}, CPU1 last at 0x${c.pc.toString(16).toUpperCase().padStart(8, '0')}`;
+  /* (0.9.98-dev.33: pc is a fault's own PC, 0 otherwise; before, CPU1's branch trace register, not where it was) */
+  const at = `${CPU1_CAUSE[c.why] || 'stopped'}${c.pc && c.why === 'fault' ? `, at 0x${c.pc.toString(16).toUpperCase().padStart(8, '0')}` : ''}`;
+  if (c.why === 'fault' && (was ? c.relaunched + c.reboots > was.relaunched + was.reboots : true)) void cpu1FaultLog(d);
   const counts = ` Since power-on: ${c.relaunched} started again, ${c.reboots} restarts of the whole FM-1.`;
-  if (c.silent) return logEvent(`${who}: CPU1 can't run (${at}): LSDj stopped, its screen says to turn it off and on.${counts}`);
+  if (c.silent) return logEvent(`${who}: CPU1 can't run (${at}): LSDj stopped, ${c.retry ? 'the FM-1 tries CPU1 again a minute after it stopped (3 times at most until it is turned off and on)' : 'its screen says to turn it off and on'}.${counts}`);
   if (was ? c.relaunched > was.relaunched : !c.before && c.relaunched)
     return logEvent(`${who}: CPU1 stopped (${at}) and was started again: LSDj played on after a short gap.${counts}`);
   if (was ? c.reboots > was.reboots : c.reboots)
     return logEvent(`${who}: CPU1 stopped (${at}) and wouldn't start again, so the FM-1 restarted itself (the song as last saved).${counts}`);
+}
+/* 0.9.98-dev.33: CPU1's last fault, from RESTART (link.js cpu1Fault), in the Log: its PC, return address and cause bits */
+const hex8 = v => `0x${(v >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+const cpu1FaultText = f => `CPU1's last fault${f.count > 1 ? ` (${f.count >= 15 ? '15 or more' : f.count} since power-on)` : ''}: ${f.causes.length ? f.causes.join(', ') : 'no exception cause bit'}${f.dbg ? ` (debug unit 0x${f.dbg.toString(16).toUpperCase()}: a memory or PC limit)` : ''}; PC ${hex8(f.pc)}, return address ${hex8(f.rets)}; EMU_MSG ${hex8(f.emu)}, DBG_MSG ${hex8(f.dbg)}`;
+async function cpu1FaultLog(d) {
+  const l = djLinkFor(portKey(d)); if (!l) return;
+  const r = await l.restartInfo().catch(() => null);
+  if (r?.cpu1Fault) logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): ${cpu1FaultText(r.cpu1Fault)}.`);
 }
 function noteSpeed(d, l) {
   noteRescue(d, l); noteCpu1(d, l);
@@ -380,6 +396,7 @@ async function checkRestarts() {
         : `a crash at ${h(lk.pc)} (vector ${lk.vec}, return ${h(lk.rets)})`;
       logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): its last unplanned restart, kept from before: ${where}, after ${Math.round(lk.uptimeMs / 1000)} s running; reset cause 0x${lk.p3.toString(16).padStart(2, '0')}; build ${lk.build}.`);
     }
+    if (r?.cpu1Fault) logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): ${cpu1FaultText(r.cpu1Fault)} (since power-on).`);   /* (dev.33) */
     const cause = resetCause(r);
     if (!cause) continue;
     const who = `FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware})`;

@@ -79,10 +79,10 @@ for (const [name, d, words, batt] of [
   const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const {link, sent} = fake(() => [0, [1, ...w.flatMap(le)]]);
   assert.equal(OP.RESTART, 0x3D);
-  assert.deepEqual(await link.restartInfo(), {why: 'crash', crash: {count: 2, vec: 3, pc: 0x0200ABCD, rets: 0x02001234, emu: 5, dbg: 6, sp: 0x01C10000, uptimeMs: 812345, early: 0, load: null, rescue: null}, p3: 0x44, rst: 0x20, cpu1: null});
+  assert.deepEqual(await link.restartInfo(), {why: 'crash', crash: {count: 2, vec: 3, pc: 0x0200ABCD, rets: 0x02001234, emu: 5, dbg: 6, sp: 0x01C10000, uptimeMs: 812345, early: 0, load: null, rescue: null}, p3: 0x44, rst: 0x20, cpu1: null, cpu1Fault: null});
   assert.deepEqual(sent.map(s => [s.op & 0x3f, s.body.length <= 1]), [[0x3D, true]], 'no arguments (a tag at most)'); }
 { const {link} = fake(() => [0, [2, ...Array(44).fill(0)]]);
-  assert.deepEqual(await link.restartInfo(), {why: 'watchdog', crash: null, p3: 0, rst: 0, cpu1: null}); }
+  assert.deepEqual(await link.restartInfo(), {why: 'watchdog', crash: null, p3: 0, rst: 0, cpu1: null, cpu1Fault: null}); }
 { const {link} = fake(() => [0, [0, ...Array(44).fill(0), 0x01, 0x01, 0x01, 0x00]]);   /* dev.21: CPU1 runs, R1 left from before?, try 1 */
   assert.deepEqual((await link.restartInfo()).cpu1, {running: true, reason: 1, tries: 1, guard: false, p33: 0}); }
 { const {link} = fake(() => [0, [0, ...Array(44).fill(0), 0x00, 0x00, 0x00, 0x01]]);
@@ -95,6 +95,26 @@ for (const [name, d, words, batt] of [
   assert.equal(await link.restartInfo(), null); }
 { const {link} = fake(() => [0, [1, 2, 3]]);
   await assert.rejects(link.restartInfo(), /Invalid restart/); }
+/* (0.9.98-dev.33) CPU1's last fault: words 30-31 PC and return address, word 27 the cause bits packed; none: null */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const packed = (8 | 1) | 1 << 4 | 2 << 5 | ((0x200 | 0x10) >>> 4) << 10 | 3 << 28;   /* stack overflow + misaligned, ETM, FPU infinity; DBG bits 4, 9; 3 faults */
+  const w = [...Array(26).fill(0), packed >>> 0, 0, 0, 0x0200ABCE, 0x02001230];
+  const {link} = fake(() => [0, [0, ...w.flatMap(le)]]);
+  const f = (await link.restartInfo()).cpu1Fault;
+  assert.deepEqual(f, {pc: 0x0200ABCE, rets: 0x02001230, emu: 9 | 1 << 8 | 1 << 17, dbg: 0x210, count: 3,
+    causes: ['misaligned access', 'stack overflow (stack limit)', 'ETM watchpoint', 'FPU infinity']}); }
+{ const {link} = fake(() => [0, [0, ...Array(31 * 4).fill(0)]]);
+  assert.equal((await link.restartInfo()).cpu1Fault, null, 'no fault: null'); }
+/* (0.9.98-dev.33) a hang's rescue gate: CPU1 running but parked by a save, CPU0 on one PC; the last stall's PC in 25 bits */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const w = Array(31).fill(0); w[1] = 254; w[0] = 1;
+  w[25] = 1 << 7; w[27] = (0x0053FC | (1 | 2 | 2 << 4) << 25) >>> 0; w[28] = 2 | 4095 << 20;
+  const {link} = fake(() => [0, [3, ...w.flatMap(le)]]);
+  const x = (await link.restartInfo()).crash.rescue;
+  assert.deepEqual(x.gate, {stuck: true, cpu1: true, parked: true, held: false, waiting: false, parkedBy: 'a flash write (a save)'});
+  assert.equal(x.lastPc, 0x020053FC, 'the last stall at its full address');
+  w[27] = 0; const {link: l2} = fake(() => [0, [3, ...w.flatMap(le)]]);
+  assert.equal((await l2.restartInfo()).crash.rescue.lastPc, 0, 'no stall: 0'); }
 
 /* resetCause: the reset cause in words (stability, 2026-11-21: FM-1s restarted on their own, back with CPU1 off) */
 /* LAST_RESTART (0.9.98-dev.22): the kept record; none kept or older firmware: null */
@@ -161,12 +181,14 @@ assert.equal(resetCause({why: 'hang', p3: 0x40, rst: 0}).kind, 'hang', '0.9.98-d
     assert.equal((await f8.link.live()).cpu1, null, 'dev.28: no CPU1 record');
     const stop8 = [1, ...le(850), 0xB8, 0x0B, 0xD2, 0x04];
     const f11 = fake(() => [0, [...head, ...fx(17), 0x03, ...Array(19).fill(0xFF), ...tail, ...stop8, ...le((2 | 1 << 8 | 1 << 16) >>> 0), ...le(0x0200C0DE), 18, 0]]);
-    assert.deepEqual((await f11.link.live()).cpu1, {relaunched: 2, reboots: 1, why: 'stalled', silent: false, before: false, pc: 0x0200C0DE, agoS: 18, cacheFreed: 0}, 'LIVE (dev.29): CPU1 started again');
+    assert.deepEqual((await f11.link.live()).cpu1, {relaunched: 2, reboots: 1, why: 'stalled', silent: false, before: false, pc: 0x0200C0DE, agoS: 18, cacheFreed: 0, retry: false}, 'LIVE (dev.29): CPU1 started again');
     assert.deepEqual((await f11.link.live()).stop, {why: 'quiet', agoMs: 850, gapMs: 3000, gapMaxMs: 1234}, 'the stop reason still read');
     const f12 = fake(() => [0, [...head, ...fx(17), 0x03, ...Array(19).fill(0xFF), ...tail, ...stop8, ...le((3 << 16 | 1 << 19 | 1 << 20 | 1 << 8) >>> 0), ...le(0), 0xFF, 0xFF]]);
-    assert.deepEqual((await f12.link.live()).cpu1, {relaunched: 0, reboots: 1, why: 'no-start', silent: true, before: true, pc: 0, agoS: null, cacheFreed: 0}, 'silent: CPU1 never started again');
+    assert.deepEqual((await f12.link.live()).cpu1, {relaunched: 0, reboots: 1, why: 'no-start', silent: true, before: true, pc: 0, agoS: null, cacheFreed: 0, retry: false}, 'silent: CPU1 never started again');
+    const f12r = fake(() => [0, [...head, ...fx(17), 0x03, ...Array(19).fill(0xFF), ...tail, ...stop8, ...le((6 << 16 | 1 << 19 | 1 << 8 | 1 << 30) >>> 0), ...le(0), 0xFF, 0xFF]]);
+    assert.equal((await f12r.link.live()).cpu1.retry, true, 'silent, CPU1 tried again a minute in (dev.33)');
     const f13 = fake(() => [0, [...head, ...fx(17), 0x03, ...Array(19).fill(0xFF), ...tail, ...stop8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF]]);
-    assert.deepEqual((await f13.link.live()).cpu1, {relaunched: 0, reboots: 0, why: null, silent: false, before: false, pc: 0, agoS: null, cacheFreed: 0}, 'none since power-on'); }
+    assert.deepEqual((await f13.link.live()).cpu1, {relaunched: 0, reboots: 0, why: null, silent: false, before: false, pc: 0, agoS: null, cacheFreed: 0, retry: false}, 'none since power-on'); }
   w[1] = 3; const f2 = fake(() => [0, [1, ...w.flatMap(le)]]);
   assert.equal((await f2.link.restartInfo()).crash.load, null, 'a crash: psr and the ETM trace are its own'); }
 assert.match(resetCause({why: null, p3: 0x02, rst: 0x1}).text, /brown-out.*VDDIO low \(P3_RST_SRC 0x02, RST_SRC 0x1\)/);

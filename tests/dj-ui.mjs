@@ -84,7 +84,7 @@ function fm1(n, title, fw = 'FM-1_997') {
     const dj = fw >= 'FM-1_998' ? [0x82, ...(d.chain ? [crow, crow, crow, crow] : [5, 5, 5, 5]), 2, 2, 2, 2, d.sync, d.seq, d.level, ...(d.chain ? [cpos, cpos, cpos, cpos, d.chain.len, d.chain.len, d.chain.len, d.chain.len] : [])] : [];
     if (op === OP.MIDI_GET) return send([0, 8, 16, 24].map(s => (d.midiWord >>> s) & 255));
     if (op === OP.MIDI_SET) { d.midiWord = (body[0] | body[1] << 8 | body[2] << 16 | body[3] << 24) >>> 0; d.midiSets.push(d.midiWord); return send(); }
-    if (op === OP.SYNC_SET && fw >= 'FM-1_998' && d.dev2) { if (d.playing) return send([], 2); d.syncSets.push(body[0]); d.sync = body[0]; return send(); }
+    if (op === OP.SYNC_SET && fw >= 'FM-1_998' && d.dev2) { if (d.playing) return send([], 2); d.syncSets.push(body[0]); if (d.syncUndo) { d.syncUndo--; return send(); } d.sync = body[0]; return send(); }
     if (op === OP.DJ_DECK) { d.djAsks++; if (fw >= 'FM-1_998' && d.dev4) { d.djs.push(body[0]); return send(); } return send([], 1); }
     if (d.dev6 && op === OP.PRESET_LIST) return send([d.presetCur ?? 0xFF, ...d.presetNames.flatMap(n => n ? [1, ...[...n.padEnd(12, ' ')].map(c => c.charCodeAt(0))] : Array(13).fill(0))]);
     if (d.dev6 && op === OP.PRESET_GET) { const n = d.presetNames[body[0]], b = Array(128).fill(0);
@@ -1045,11 +1045,18 @@ export async function runDjUiTests() {
     await until(() => !warnB().hidden && /master clock, but its CLOCK OUT is off/.test(warnB().textContent), `the master's FM-1, CLOCK OUT off: the strip: ${warnB().textContent}`, 4000);
     assert(B.syncSets.length === setsBefore && B.sync === 1, `the master clock's FM-1: SYNC left LSDJ: ${B.syncSets}`);
     choose(document.querySelector('.dj-master select[aria-label="Master clock"]'), 'page');
+    await until(() => B.sync === 5, `back on the page's clock: SYNC to KEYBD: ${B.syncSets}`, 5000);
+    /* a set undone before a poll saw KEYBD (a song or cartridge loaded meanwhile: LSDj takes the song's SYNC): tried
+       again, not left as LSDj had it (Colin, 2026-11-30); once a value before */
+    const setsUndo = B.syncSets.length;
+    B.syncUndo = 1; B.sync = 3;
+    await until(() => B.sync === 5 && B.syncSets.length === setsUndo + 2, `undone once, set again: ${B.syncSets.slice(setsUndo)} (${B.sync})`, 6000);
     /* 0.9.98-dev.1 (no SYNC_SET) with SYNC = MIDI: nothing set, the strip says how */
+    const setsDev1 = B.syncSets.length;
     B.dev2 = false; B.sync = 3; B.midiWord = (0x4D000000 | 1 | 8 | 1 << 11 | 1 << 17) >>> 0;
     choose(pickB, ''); choose(pickB, 'fm1:out-2');
     await until(() => !warnB().hidden && /SYNC is MIDI: set it to KEYBD/.test(warnB().textContent), `dev.1, SYNC MIDI: the warning: ${warnB().textContent}`, 3000);
-    assert(B.syncSets.length === setsBefore && B.midiSets.length === 1, 'dev.1: nothing more sent');
+    assert(B.syncSets.length === setsDev1 && B.midiSets.length === 1, `dev.1: nothing more sent: ${B.syncSets.slice(setsDev1)}`);
     /* fixed by hand on LSDj: the strip goes */
     B.sync = 5;
     await until(() => warnB().hidden, 'SYNC KEYBD: the strip goes', 3000);

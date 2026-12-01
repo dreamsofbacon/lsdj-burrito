@@ -299,16 +299,27 @@ async function assign(d, value) {
   crateRedraw();   /* its Load and Grab buttons follow the decks */
   if (d.kind !== 'fm1') return;
   applyVolumes();
-  const l = hooks.linkFor(d.key);
+  let l = hooks.linkFor(d.key);
   if (!l) return;
-  try {   /* its effects, to put back after a filter or a throw */
-    d.fx = unpackFx(await l.fxGet());
-    if (firmwareNumber(hooks.devices().find(x => x.key === d.key)?.fw) >= 997) {
-      const w = await l.reverbGet(); d.rv = w === null ? null : unpackReverb(w, await l.reverbSendsGet());
+  /* its effects, to put back after a filter or a throw. Tried 3 times on the link in use then (0.9.98-dev.33: an FM-1
+     back after a restart was taken while the page reconnected, and the read failed on the link it then closed: the Log
+     said "Deck A: Disconnected from the FM-1." and the deck had no effects to put back; Colin's Log 2026-11-30) */
+  for (let k = 0; k < 3; k++) {
+    try {
+      d.fx = unpackFx(await l.fxGet());
+      if (firmwareNumber(hooks.devices().find(x => x.key === d.key)?.fw) >= 997) {
+        const w = await l.reverbGet(); d.rv = w === null ? null : unpackReverb(w, await l.reverbSendsGet());
+      }
+      d.base = structuredClone({ch: d.fx.ch, echo: d.fx.echo, rv: d.rv});
+      d.fxPanel?.rebuild();   /* its effects panel: this FM-1's */
+      break;
+    } catch (e) {
+      if (k === 2 || !d.key) { if (d.key) say(`Deck ${NAMES[d.i]}: ${e.message}`); break; }
+      await new Promise(r => setTimeout(r, 700));
+      l = hooks.linkFor(d.key) || l;
     }
-    d.base = structuredClone({ch: d.fx.ch, echo: d.fx.echo, rv: d.rv});
-    d.fxPanel?.rebuild();   /* its effects panel: this FM-1's */
-  } catch (e) { say(`Deck ${NAMES[d.i]}: ${e.message}`); }
+  }
+  if (!d.key || d.kind !== 'fm1') return;
   await deckTheme(d, l);
   await deckSav(d, l).catch(() => {});
   await deckMidi(d, l);   /* the FM-1's MIDI settings for the deck (LSDj's SYNC: each poll, lsdjSync) */
@@ -324,6 +335,9 @@ function deckPlay(d) {
   }
   if (c.running) { c.stop(); d.startAt = 0; drawPlay(d); void djKeys(d); return; }
   armStart(d);
+  /* LSDj's SYNC not KEYBD yet (a song just loaded): set now, not on the next poll */
+  const l = d.kind === 'fm1' && d.live && d.live.sync !== 'keybd' && d.live.sync !== 'midi' && hooks.linkFor(d.key);
+  if (l) { d.syncTried = null; void lsdjSync(d, l); }
   const r = startRef(d);
   if (d.startTimer) say(`Deck ${NAMES[d.i]}: starts on ${r?.what || 'the master'}'s ${startWhat(d)} (Play again to cancel).`);
 }
@@ -1754,6 +1768,7 @@ async function deckMidi(d, l) {
    SYNC = LSDJ too (2026-11-19); only the master clock's own FM-1 is never changed (to lead, choose it as the master clock) */
 /* this deck's FM-1 is the one the master clock comes from (Master › Clock from its input) */
 const isMasterFm1 = d => master.source !== 'page' && hooks.linkFor(d.key)?.input?.id === master.source;
+const SYNC_RETRY_MS = 2000;
 async function lsdjSync(d, l) {
   const s = d.live?.sync;
   if (fwOf(d) < 998) return;   /* (older firmware doesn't say: the help says how) */
@@ -1769,15 +1784,19 @@ async function lsdjSync(d, l) {
      meant to lead is chosen as the master clock (Master › Clock), and that one is never changed. */
   if (master_) return setWarn(d, 'sync', s === 'lsdj' && d.clockOut === false ? 'This FM-1 is the master clock, but its CLOCK OUT is off: set GLO › MIDI › CLOCK OUT = USB.' : '');
   if (d.clock?.running || d.live.playing) return;   /* (playing: MIDI is the FM-1's own switch, back after Stop) */
-  if (d.syncTried === s) return;
-  d.syncTried = s;
+  /* tried again every SYNC_RETRY_MS while it isn't KEYBD (once a value before: Colin, 2026-11-30, "it defaults to whatever
+     setting LSDj is at": a set undone before the next poll saw KEYBD, by a song or cartridge loaded meanwhile, or one
+     refused while LSDj started up, was never tried again) */
+  if (d.syncTried === s && now() - (d.syncTriedAt || 0) < SYNC_RETRY_MS) return;
+  const again = d.syncTried === s;
+  d.syncTried = s; d.syncTriedAt = now();
   const r = await l.syncSet('keybd').catch(() => 'no');
   /* LSDj keeps SYNC in each song: songs sent (the crate), or another song opened on LSDj, bring that song's SYNC back,
      and it's set again here. The Log said the same line twice, which read as "SYNC doesn't stick" (Colin's DJ test,
      2026-11-17); it stays (harness/out/sync_stick_emu.mjs: KEYBD 20 s on, the song's own SYNC after a load). */
   if (r === 'ok') {
     setWarn(d, 'sync', '');
-    say(`Deck ${NAMES[d.i]}: set LSDj's SYNC from ${SYNC_NAME[s]} to KEYBD ` + (d.syncSetOnce
+    if (!again) say(`Deck ${NAMES[d.i]}: set LSDj's SYNC from ${SYNC_NAME[s]} to KEYBD ` + (d.syncSetOnce
       ? `again: the song LSDj has open now keeps its own SYNC (a song sent or opened brings it back).`
       : `(the FM-1 switches it to MIDI while this page plays it).`) +
       (s === 'lsdj' && d.clockOut ? ' To have this FM-1 lead the others instead, choose it as the master clock.' : ''));
