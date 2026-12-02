@@ -114,6 +114,16 @@ for (const [name, d, words, batt] of [
     alnkCon2: 1009, t5Con: 1010, ipnd: [1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018], ipmask: 1019, soundPcs: [1020, 1021, 1022, 1023], scanPcs: [1024, 1025, 1026, 1027]});
   const {link: l2} = fake(() => [1, []]);
   assert.equal(await l2.hangDiag(), null, 'not a hang / older firmware: null'); }
+/* (0.9.98-dev.36) HANG_TRAIL: 26 words -> counters, feed times, the marks made (oldest first, ms before the record) */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const now = 240000000, tick = ms => (now - ms * 24000) >>> 0;
+  const ring = Array(16).fill(0); ring[13] = (1 << 24 | (tick(20) >>> 8 & 0xFFFFFF)) >>> 0; ring[14] = (2 << 24 | (tick(10) >>> 8 & 0xFFFFFF)) >>> 0; ring[15] = (14 << 24 | (tick(1) >>> 8 & 0xFFFFFF)) >>> 0;
+  const w = [3, 77, 500, 400, 90, 80, tick(6100), now, tick(6050), 3, ...ring];
+  const {link} = fake(() => [0, w.flatMap(le)]);
+  const x = await link.hangTrail();
+  assert.equal(x.passes, 500); assert.equal(x.feedsSeen, 80); assert.equal(x.lastFeedMs, 6100); assert.equal(x.seenFeedMs, 6050);
+  assert.deepEqual(x.marks.map(m => [m.at, Math.round(m.msAgo)]), [[1, 20], [2, 10], [14, 1]], 'only the 3 marks made, oldest first');
+  const {link: l2} = fake(() => [1, []]); assert.equal(await l2.hangTrail(), null); }
 /* (0.9.98-dev.33) a hang's rescue gate: CPU1 running but parked by a save, CPU0 on one PC; the last stall's PC in 25 bits */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const w = Array(31).fill(0); w[1] = 254; w[0] = 1;

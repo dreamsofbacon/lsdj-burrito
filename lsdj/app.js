@@ -2,7 +2,7 @@
 // The page: connect to the FM-1's running LSDJ Burrito firmware (lsdj/link.js)
 // for live effects, songs, colours and settings. Never writes firmware.
 import {startGamepad, loadMaps, mapFor, saveMap, loadPick, savePick, assign, takenFrom, isDefaultMap, defaultMapFor, inputName, GB_ORDER, SLOTS} from './gamepad.js';
-import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port} from './link.js';
+import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS} from './link.js';
 import {confirmSaveImport} from './save-file.js';
 import {mountSongsUi, setSongsHooks, drawSongsDevices, songsState} from './songs-ui.js';
 import {showDeviceTheme, setMatching, matching} from './page-theme.js';
@@ -425,8 +425,16 @@ async function checkRestarts() {
     logEvent(text);
     if (connected && !virtual && sameDev(d, current)) say('device', text, 'warn');
     /* (0.9.98-dev.35) a hang's interrupts: is the main code starved by one that keeps coming back? */
-    if (r.why === 'hang') { let hd = null; try { hd = await l.hangDiag?.(); } catch { hd = null; } if (hd) logEvent(`${who}: the hang's interrupts: ${hangDiagText(hd)}.`); }
+    if (r.why === 'hang') { let hd = null; try { hd = await l.hangDiag?.(); } catch { hd = null; } if (hd) logEvent(`${who}: the hang's interrupts: ${hangDiagText(hd)}.`);
+      let tr = null; try { tr = await l.hangTrail?.(); } catch { tr = null; } if (tr) logEvent(`${who}: the hang's trail: ${hangTrailText(tr)}.`); }   /* (dev.36) */
   }
+}
+/* 0.9.98-dev.36: a hang's main-loop trail (link.js hangTrailFrom): which part of a pass CPU0 was going round */
+function hangTrailText(x) {
+  const name = m => TRAIL_MARKS[m] ? `${m} ${TRAIL_MARKS[m]}` : `${m}`;
+  return `main-loop passes ${x.passes} (${x.passesAtFeed} at the last feed the recorder saw), watchdog feeds ${x.feeds} (${x.feedsSeen} then); ` +
+    `the last feed ${(x.lastFeedMs / 1000).toFixed(2)} s before the record, the recorder last saw one ${(x.seenFeedMs / 1000).toFixed(2)} s before; ` +
+    `${x.marksMade} marks made, the last ${x.marks.length}, oldest first: ${x.marks.map(m => `${name(m.at)} (${m.msAgo} ms before)`).join(', ')}`;
 }
 /* 0.9.98-dev.35: a hang's interrupts (link.js hangDiagFrom), for its Log line. Normal: about 172 sound interrupts a
    second, each filling a block, and 10000 scan interrupts */

@@ -8,7 +8,7 @@ import {logEvent} from './conn-log.js';
 
 export const OP = {INFO: 0x01, READ: 0x02, BEGIN: 0x03, CHUNK: 0x04, COMMIT: 0x05, ABORT: 0x06,
   SETTINGS_GET: 0x10, SETTINGS_SET: 0x11, FX_GET: 0x12, FX_SET: 0x13, THEME_GET: 0x14, THEME_SET: 0x15,
-  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, LIVE: 0x20,
+  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, HANG_TRAIL: 0x1C, LIVE: 0x20,
   CART_INFO: 0x22, CART_READ: 0x23, MUTE_SET: 0x24, SCREEN_INFO: 0x25, SCREEN_ROW: 0x26,
   SCREEN_SYNC: 0x27, SCREEN_PIXELS: 0x28, SCREEN_FRAME: 0x29, REVERB_GET: 0x2A, REVERB_SET: 0x2B, PAD_SET: 0x2C,
   REVERB_SENDS_GET: 0x2D, REVERB_SENDS_SET: 0x2E, VOLUME_SET: 0x2F, SEQ_SET: 0x30, SONG_ROWS: 0x31, SYNC_SET: 0x32,
@@ -461,6 +461,14 @@ export class Link {
     if (r.data.length !== 4 * 28) throw new LinkError('Invalid hang diagnostics from the FM-1.');
     return hangDiagFrom(Array.from({length: 28}, (_, i) => rd32(r.data, 4 * i)));
   }
+  /* 0.9.98-dev.36, HANG_TRAIL: the same hang's main-loop trail (hangTrailFrom); null: not a hang this firmware
+     recorded, or older firmware */
+  async hangTrail() {
+    const r = await this.req(OP.HANG_TRAIL, [], {timeout: 600, retries: 1, allow: [0, 1]});
+    if (r.status) return null;
+    if (r.data.length !== 4 * 26) throw new LinkError('Invalid hang trail from the FM-1.');
+    return hangTrailFrom(Array.from({length: 26}, (_, i) => rd32(r.data, 4 * i)));
+  }
   async lastRestart() {
     const r = await this.req(OP.LAST_RESTART, [], {timeout: 600, retries: 1, allow: [0, 1]});
     if (r.status) return null;
@@ -594,6 +602,19 @@ export function rescueAt(r, pc, lastPc, more, gate = false) {
 export function hangDiagFrom(w) {
   return {count: w[0], build: w[1], second: {sound: w[2], filled: w[3], scan: w[4]}, since: {sound: w[5], filled: w[6], scan: w[7], ms: w[8]},
     alnkCon2: w[9], t5Con: w[10], ipnd: w.slice(11, 19), ipmask: w[19], soundPcs: w.slice(20, 24), scanPcs: w.slice(24, 28)};
+}
+
+/* 0.9.98-dev.36, a hang's main-loop trail (firmware board.c hang_trail, 26 words) -> {count, build, passes, passesAtFeed,
+   feeds, feedsSeen, lastFeedMs (before the record), seenFeedMs (when the recorder last saw a feed, before the record),
+   marks: [{at (the mark: board.c BC), msAgo}] oldest first (only those made)} */
+export const TRAIL_MARKS = {1: 'top of a pass', 2: 'watchdog fed', 3: 'USB and diagnostics served', 4: 'screen mirror sent', 5: 'link polled',
+  7: 'MIDI clock out: in', 8: 'MIDI clock out: done', 9: 'CPU1 checks', 10: 'frame and input', 11: 'CPU0 frame', 12: 'display',
+  13: 'CPU meter', 14: 'end of a pass', 15: 'picture shown'};
+export function hangTrailFrom(w) {
+  const now = w[7], ms = t => ((now - t) >>> 0) / 24000;
+  const made = Math.min(w[9], 16), nowHi = now >>> 8 & 0xFFFFFF;
+  const marks = w.slice(10, 26).slice(16 - made).map(v => ({at: v >>> 24, msAgo: Math.round(((nowHi - (v & 0xFFFFFF)) & 0xFFFFFF) * 256 / 2400) / 10}));
+  return {count: w[0], build: w[1], passes: w[2], passesAtFeed: w[3], feeds: w[4], feedsSeen: w[5], lastFeedMs: Math.round(ms(w[6])), seenFeedMs: Math.round(ms(w[8])), marksMade: w[9], marks};
 }
 
 /* 0.9.98-dev.28, why LSDj last stopped (firmware lsdj_stopwhy.h; LIVE after the stall rescue) -> {why: 'quiet' (the MIDI
