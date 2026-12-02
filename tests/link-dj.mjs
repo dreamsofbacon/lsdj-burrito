@@ -105,6 +105,15 @@ for (const [name, d, words, batt] of [
     causes: ['misaligned access', 'stack overflow (stack limit)', 'ETM watchpoint', 'FPU infinity']}); }
 { const {link} = fake(() => [0, [0, ...Array(31 * 4).fill(0)]]);
   assert.equal((await link.restartInfo()).cpu1Fault, null, 'no fault: null'); }
+/* (0.9.98-dev.35) HANG_DIAG: 28 words -> the hang's interrupts; status 1 (not a hang, older firmware) -> null */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const w = Array.from({length: 28}, (_, i) => 1000 + i);
+  const {link} = fake(() => [0, w.flatMap(le)]);
+  const x = await link.hangDiag();
+  assert.deepEqual(x, {count: 1000, build: 1001, second: {sound: 1002, filled: 1003, scan: 1004}, since: {sound: 1005, filled: 1006, scan: 1007, ms: 1008},
+    alnkCon2: 1009, t5Con: 1010, ipnd: [1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018], ipmask: 1019, soundPcs: [1020, 1021, 1022, 1023], scanPcs: [1024, 1025, 1026, 1027]});
+  const {link: l2} = fake(() => [1, []]);
+  assert.equal(await l2.hangDiag(), null, 'not a hang / older firmware: null'); }
 /* (0.9.98-dev.33) a hang's rescue gate: CPU1 running but parked by a save, CPU0 on one PC; the last stall's PC in 25 bits */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const w = Array(31).fill(0); w[1] = 254; w[0] = 1;

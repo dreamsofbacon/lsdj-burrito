@@ -424,7 +424,17 @@ async function checkRestarts() {
     const text = `${who} restarted by itself: ${what}${cpuText}. If its CPU meter shows R0 or R1, LSDj runs on CPU0 now (the sound may crackle) until it's turned off and on.`;
     logEvent(text);
     if (connected && !virtual && sameDev(d, current)) say('device', text, 'warn');
+    /* (0.9.98-dev.35) a hang's interrupts: is the main code starved by one that keeps coming back? */
+    if (r.why === 'hang') { let hd = null; try { hd = await l.hangDiag?.(); } catch { hd = null; } if (hd) logEvent(`${who}: the hang's interrupts: ${hangDiagText(hd)}.`); }
   }
+}
+/* 0.9.98-dev.35: a hang's interrupts (link.js hangDiagFrom), for its Log line. Normal: about 172 sound interrupts a
+   second, each filling a block, and 10000 scan interrupts */
+function hangDiagText(x) {
+  const h = v => `0x${(v >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+  return `in the last whole second the sound interrupt ran ${x.second.sound} times (${x.second.filled} blocks filled) and the scan ${x.second.scan} (normal: about 172, 172 and 10000); ` +
+    `in the ${x.since.ms} ms after, ${x.since.sound} (${x.since.filled} filled) and ${x.since.scan}; ALNK CON2 ${h(x.alnkCon2)}, TIMER5 CON ${h(x.t5Con)}; ` +
+    `CPU0's pending interrupts IPND0-7 ${x.ipnd.map(h).join(' ')}, IPMASK ${h(x.ipmask)}; the sound interrupt's last PCs ${x.soundPcs.map(h).join(' ')}; the scan's ${x.scanPcs.map(h).join(' ')}`;
 }
 async function scan() {
   if (!ports?.access || connecting || busy || installing()) return devices;

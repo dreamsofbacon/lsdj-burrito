@@ -8,7 +8,7 @@ import {logEvent} from './conn-log.js';
 
 export const OP = {INFO: 0x01, READ: 0x02, BEGIN: 0x03, CHUNK: 0x04, COMMIT: 0x05, ABORT: 0x06,
   SETTINGS_GET: 0x10, SETTINGS_SET: 0x11, FX_GET: 0x12, FX_SET: 0x13, THEME_GET: 0x14, THEME_SET: 0x15,
-  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, LIVE: 0x20,
+  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, LIVE: 0x20,
   CART_INFO: 0x22, CART_READ: 0x23, MUTE_SET: 0x24, SCREEN_INFO: 0x25, SCREEN_ROW: 0x26,
   SCREEN_SYNC: 0x27, SCREEN_PIXELS: 0x28, SCREEN_FRAME: 0x29, REVERB_GET: 0x2A, REVERB_SET: 0x2B, PAD_SET: 0x2C,
   REVERB_SENDS_GET: 0x2D, REVERB_SENDS_SET: 0x2E, VOLUME_SET: 0x2F, SEQ_SET: 0x30, SONG_ROWS: 0x31, SYNC_SET: 0x32,
@@ -453,6 +453,14 @@ export class Link {
      record is in RAM and goes with it): {kind 'crash' | 'watchdog' | 'hang', count, p33, pc, rets, uptimeMs, vec, p3,
      passes, build}, or null (none kept; older firmware). Read only. (Colin's FM-1 crashed on dev.21 on stage and was
      switched off and on: nothing was left to say where.) */
+  /* 0.9.98-dev.35, HANG_DIAG: the latest restart's interrupts, if it was a hang this firmware recorded (hangDiagFrom);
+     null: not a hang, another build's, or older firmware */
+  async hangDiag() {
+    const r = await this.req(OP.HANG_DIAG, [], {timeout: 600, retries: 1, allow: [0, 1]});
+    if (r.status) return null;
+    if (r.data.length !== 4 * 28) throw new LinkError('Invalid hang diagnostics from the FM-1.');
+    return hangDiagFrom(Array.from({length: 28}, (_, i) => rd32(r.data, 4 * i)));
+  }
   async lastRestart() {
     const r = await this.req(OP.LAST_RESTART, [], {timeout: 600, retries: 1, allow: [0, 1]});
     if (r.status) return null;
@@ -577,6 +585,15 @@ export function rescueAt(r, pc, lastPc, more, gate = false) {
       waiting: !!(lastPc >> 28 & 1), parkedBy: PARK_SITES[lastPc >>> 29] ?? null},
     stalls: more == null ? null : more & 4095, restuck: more == null ? null : more >>> 12 & 255,
     agoMs: more == null || (more >>> 20) === 4095 ? null : (more >>> 20) * 10};
+}
+
+/* 0.9.98-dev.35, a hang's interrupts (firmware board.c hang_diag, 28 words) -> {count, build, second: {sound, filled,
+   scan} (entries in the last whole second: the sound interrupt, the sound blocks it filled, the 10 kHz scan),
+   since: {sound, filled, scan, ms} (the same from then to the hang), alnkCon2, t5Con, ipnd (CPU0's 8 pending words),
+   ipmask, soundPcs, scanPcs (each interrupt's last 4 PCs, oldest first)} */
+export function hangDiagFrom(w) {
+  return {count: w[0], build: w[1], second: {sound: w[2], filled: w[3], scan: w[4]}, since: {sound: w[5], filled: w[6], scan: w[7], ms: w[8]},
+    alnkCon2: w[9], t5Con: w[10], ipnd: w.slice(11, 19), ipmask: w[19], soundPcs: w.slice(20, 24), scanPcs: w.slice(24, 28)};
 }
 
 /* 0.9.98-dev.28, why LSDj last stopped (firmware lsdj_stopwhy.h; LIVE after the stall rescue) -> {why: 'quiet' (the MIDI
