@@ -275,12 +275,15 @@ const deckOut = d => d.kind === 'fm1' ? hooks.outputFor(d.key) : [...(hooks.acce
 function deckClock(d) {
   if (!d.clock) {
     const o = deckOut(d);
+    d.clockPort = o;   /* (its target, swapped when its FM-1 comes back on new ports while held: rejoin) */
     d.clock = startClock({bpm: d.bpm, targets: o ? [o] : []});
     hooks.takeClock();
   }
   return d.clock;
 }
 async function assign(d, value) {
+  if (d.hold) { clearTimeout(d.hold.timer); d.hold = null; }
+  d.rejoin = null;
   cancelStart(d); d.clock?.stop(); d.clock?.close(); d.clock = null; d.startAt = 0; d.djNo = false;
   if (d.kind === 'fm1') djLetGo(d.key);   /* its OP4 / OP5 are its own again */
   if (d.kind === 'fm1' && d.levelSent !== 127) void fullVolume(d.key);   /* the FM-1 leaving the deck: full volume again */
@@ -983,6 +986,14 @@ function stopWhy(s) {
 }
 function fm1Stopped(d) {
   if (d.live?.playing) uncue(d);   /* (started on the FM-1 itself: its start row used) */
+  if (d.rejoin && d.live.gotAt > d.rejoin.at) {   /* back on new ports, its clock kept: does its LSDj still play? */
+    const was = d.rejoin; d.rejoin = null;
+    if (!d.live.playing && d.clock?.running) {   /* no: it restarted (or stopped) meanwhile: again from the next bar, as before */
+      logEvent(`Deck ${NAMES[d.i]}: its FM-1 isn't playing after coming back (${was.why}); started again from the next bar.`);
+      d.clock.stop(); deckPlay(d);
+      return;
+    }
+  }
   if (!d.clock?.running) { d.seenPlaying = false; d.idlePolls = 0; return; }
   if (d.live.playing) { d.seenPlaying = true; d.idlePolls = 0; return; }
   if (!d.seenPlaying || ++d.idlePolls < 2) return;
@@ -1943,12 +1954,50 @@ let seenFm1s = new Map();   /* key -> {title, fw, crc}: what each FM-1 in the li
    ports again in the same moment, and the new ports were already in the list when its deck emptied, so it never took
    them back): a deck's FM-1 is looked for among the ports that weren't there before it went */
 let prevKeys = new Set();
+export const DJ_HOLD = {ms: 15000};   /* (tests make it shorter) */
+/* a held deck's FM-1 is back (key: its ports now): the running clock goes to them; whether its LSDj still plays is
+   seen on the next LIVE (fm1Stopped: not playing there, it restarted meanwhile, so it starts again from the next bar) */
+function rejoin(d, key) {
+  const h = d.hold; clearTimeout(h.timer); d.hold = null;
+  if (key !== h.key) {   /* its .sav label follows it to the new ports */
+    const m = savsSent();
+    if (m[h.key]) { m[key] = m[h.key]; delete m[h.key]; store.set(SAVS, JSON.stringify(m)); }
+  }
+  if (d.clockPort) d.clock?.removeTarget(d.clockPort);
+  d.key = key; d.clockPort = deckOut(d);
+  if (d.clock && d.clockPort) d.clock.addTarget(d.clockPort);
+  d.seenPlaying = false; d.idlePolls = 0;
+  const why = key !== h.key ? `on new ports, ${h.key} -> ${key}` : `on its ports, ${key}`;
+  d.rejoin = {at: now(), why};
+  setTimeout(() => { if (d.rejoin?.why === why) d.rejoin = null; }, 8000);   /* (no LIVE by then: left as it is) */
+  logEvent(`Deck ${NAMES[d.i]}: its FM-1 is back (${why}); its clock went on, no Stop or Start sent.`);
+  drawLabel(d); draw(); crateRedraw();
+}
 export function djDevicesChanged() {
   fwCache.clear();
   const list = hooks.devices();
+  /* a playing deck's FM-1 gone: held first, its clock running on (Colin, 2026-12-03: loading a cartridge on deck B
+     stuttered deck A and started it again on another chain. B's FM-1 restarting has Windows name A's ports again; A's
+     deck emptied (a MIDI Stop) and, back, played again (a Start: LSDj starts from its cursor's chain)). Back within
+     DJ_HOLD.ms, on the same or new ports, its clock goes on to them, no Stop or Start; the clocks sent meanwhile are lost
+     (LSDj waits for them: a short stutter). Not back by then: emptied as below. */
+  for (const d of decks) if (d.kind === 'fm1' && !d.hold && d.clock?.running && !list.some(x => x.key === d.key)) {
+    const was = seenFm1s.get(d.key);
+    d.hold = {key: d.key, others: new Set([...prevKeys].filter(k => k !== d.key)),
+      info: was && {title: was.title, firmware: was.fw, saveCrc: was.crc},
+      timer: setTimeout(() => { if (d.hold) { d.hold.expired = true; djDevicesChanged(); } }, DJ_HOLD.ms)};
+    logEvent(`Deck ${NAMES[d.i]}: its FM-1 (${d.key}) went away while playing; its clock runs on for ${DJ_HOLD.ms / 1000} s in case it comes back (Windows names an FM-1's ports again when another one restarts).`);
+  }
+  for (const d of decks) {
+    const h = d.hold;
+    if (!h || h.expired) continue;
+    const free = list.filter(x => !decks.some(o => o !== d && o.key === x.key));
+    const back = free.find(x => x.key === h.key) || sameFm1(free.filter(x => !h.others.has(x.key)), h.info, x => ({title: x.title, firmware: x.fw, saveCrc: x.crc}));
+    if (back) rejoin(d, back.key);
+  }
   /* its FM-1 gone (pulled, a USB hiccup, or it didn't answer a search): the deck empties, and remembers it, playing
      and Sync included, so it takes it back by itself when it's found again (until another is chosen here) */
-  for (const d of decks) if (d.kind === 'fm1' && !list.some(x => x.key === d.key)) {
+  for (const d of decks) if (d.kind === 'fm1' && (!d.hold || d.hold.expired) && !list.some(x => x.key === d.key)) {
     const was = seenFm1s.get(d.key);
     d.gone = {key: d.key, playing: !!d.clock?.running, synced: !!d.synced, others: new Set([...prevKeys].filter(k => k !== d.key)),
       info: was && {title: was.title, firmware: was.fw, saveCrc: was.crc}};

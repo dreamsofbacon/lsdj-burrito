@@ -6,7 +6,7 @@
 //   the DJ filter sets all four channels' filters; Perform › Clock goes off; the TX-6 preset: a track button
 //   starts / stops its deck, the crossfader sets its two channel volumes (CC 7).
 import {OP, crc32} from '../lsdj/link.js';
-import {djState, rememberSav, readSongAgain, djFuture} from '../lsdj/dj-ui.js';
+import {djState, rememberSav, readSongAgain, djFuture, DJ_HOLD} from '../lsdj/dj-ui.js';
 import {addToCrate, setCrateHooks} from '../lsdj/crate-ui.js';
 import {dataCrcOf} from '../lsdj/cartridges.js';
 import {listKits} from '../lsdj/lsdj-rom.js';
@@ -973,39 +973,72 @@ export async function runDjUiTests() {
     } finally { window.confirm = realConfirm; B.output.send = bSend; }
     try { for (const k of ['dj-crate', 'dj-crate-on', 'dj-crate-view', 'dj-crate-open']) localStorage.removeItem(k); } catch {}
 
-    // 9. deck B's FM-1 drops off USB while playing and comes back: the deck empties, then takes it back by itself,
-    //    playing again; both are in the Log
+    // 9. deck B's FM-1 drops off USB while playing and comes back. Within DJ_HOLD.ms (Windows naming an FM-1's ports
+    //    again as another restarts, Colin 2026-12-03: deck A stuttered and started again on another chain as deck B
+    //    loaded a cartridge): held, its clock running on, then back with no Stop or Start. Not back by then: the deck
+    //    empties, then takes it back by itself, playing again. Both in the Log
     assert(dB.clock?.running && dB.key === 'out-2', 'deck B playing on FM-1 B');
     const port = (p, state) => { p.state = state; const e = new Event('statechange'); e.port = p; access.dispatchEvent(e); };
+    const transport = () => B.midi.filter(m => m[0] === 0xfa || m[0] === 0xfb || m[0] === 0xfc).length;
+    const playingWas9 = B.playing; B.playing = 15;   /* (its LSDj playing: LIVE says so) */
+    await until(() => dB.seenPlaying, 'B seen playing', 3000);
+    let tp0 = transport();
     access.inputs.delete('b'); access.outputs.delete('b'); port(B.input, 'disconnected'); port(B.output, 'disconnected');
-    await until(() => !dB.key && dB.gone?.key === 'out-2', `deck B empties and remembers its FM-1: ${dB.key}`, 6000);
+    await until(() => dB.hold, `deck B held: ${dB.key}`, 6000);
+    assert(dB.key === 'out-2' && dB.clock?.running, `held: its key and clock kept: ${dB.key} ${dB.clock?.running}`);
     access.inputs.set('b', B.input); access.outputs.set('b', B.output); port(B.input, 'connected'); port(B.output, 'connected');
-    await until(() => dB.key === 'out-2' && dB.clock?.running, `deck B takes its FM-1 back, playing: ${dB.key} ${dB.clock?.running}`, 8000);
+    await until(() => !dB.hold && dB.key === 'out-2', `deck B back from held: ${dB.key}`, 8000);
+    await until(() => !dB.rejoin, 'its LIVE seen after', 5000);
+    { const c = clocks(B); await until(() => clocks(B) > c + 5, 'clocks reach it again', 3000); }
+    assert(dB.clock?.running && transport() === tp0, `no Stop or Start sent: ${transport() - tp0}`);
+    /* ...back, but its LSDj not playing (it restarted meanwhile): started again from the next bar */
+    access.inputs.delete('b'); access.outputs.delete('b'); port(B.input, 'disconnected'); port(B.output, 'disconnected');
+    await until(() => dB.hold, 'held again', 6000);
+    B.playing = 0; tp0 = transport();
+    access.inputs.set('b', B.input); access.outputs.set('b', B.output); port(B.input, 'connected'); port(B.output, 'connected');
+    await until(() => B.midi.slice(-200).some(m => m[0] === 0xfa) && transport() > tp0 && dB.clock?.running, `restarted: started again: ${transport() - tp0}`, 8000);
+    B.playing = 15;
+    await until(() => dB.seenPlaying, 'B seen playing again', 3000);
+    /* not back within the hold: emptied, then taken back */
+    const holdWas = DJ_HOLD.ms; DJ_HOLD.ms = 300;
+    try {
+      access.inputs.delete('b'); access.outputs.delete('b'); port(B.input, 'disconnected'); port(B.output, 'disconnected');
+      await until(() => !dB.key && dB.gone?.key === 'out-2', `deck B empties and remembers its FM-1: ${dB.key}`, 6000);
+      access.inputs.set('b', B.input); access.outputs.set('b', B.output); port(B.input, 'connected'); port(B.output, 'connected');
+      await until(() => dB.key === 'out-2' && dB.clock?.running, `deck B takes its FM-1 back, playing: ${dB.key} ${dB.clock?.running}`, 8000);
+    } finally { DJ_HOLD.ms = holdWas; }
     const log = document.querySelector('.dj-log');
     log.open = true; log.dispatchEvent(new Event('toggle'));
     const logged = log.querySelector('.dj-log-text').textContent;
-    assert(/Deck B: its FM-1 \(out-2\) went away while playing/.test(logged) && /Deck B: its FM-1 is back \(out-2\)/.test(logged) && /disconnected/.test(logged),
+    assert(/Deck B: its FM-1 \(out-2\) went away while playing; its clock runs on/.test(logged) && /Deck B: its FM-1 is back \(on its ports, out-2\); its clock went on/.test(logged)
+      && /Deck B: its FM-1 isn't playing after coming back/.test(logged) && /Deck B: its FM-1 is back \(out-2\)/.test(logged) && /disconnected/.test(logged),
       `the Log has it: ${logged}`);
     log.open = false;
 
     // 9b. ...and back on new port ids (Windows numbers an FM-1's ports again when it comes back): known by what it
-    //     runs (firmware, LSDj, its songs' checksum); its .sav label follows; then back on its first ids for step 10
+    //     runs (firmware, LSDj, its songs' checksum); its .sav label follows; held, so no Stop or Start; then back on its
+    //     first ids for step 10
+    await until(() => dB.seenPlaying, 'B seen playing', 3000);
     const savLabel = k => { try { return JSON.parse(localStorage.getItem('dj-savs') || '{}')[k]; } catch { return null; } };
     rememberSav('out-2', 'Friday set', 1234);
     const renumber = async (inId, outId, key) => {
+      const t1 = transport();
       access.inputs.delete(key.from); access.outputs.delete(key.from); port(B.input, 'disconnected'); port(B.output, 'disconnected');
-      await until(() => !dB.key && dB.gone, `deck B empties: ${dB.key}`, 6000);
+      await until(() => dB.hold, `deck B held: ${dB.key}`, 6000);
       B.input.id = inId; B.output.id = outId;
       access.inputs.set(key.to, B.input); access.outputs.set(key.to, B.output); port(B.input, 'connected'); port(B.output, 'connected');
-      await until(() => dB.key === outId && dB.clock?.running, `deck B takes its FM-1 back on ${outId}, playing: ${dB.key} ${dB.clock?.running}`, 8000);
+      await until(() => dB.key === outId && !dB.hold && dB.clock?.running, `deck B takes its FM-1 back on ${outId}, playing: ${dB.key} ${dB.clock?.running}`, 8000);
+      await until(() => !dB.rejoin, 'its LIVE seen after', 5000);
+      assert(transport() === t1, `on new ports: no Stop or Start sent: ${transport() - t1}`);
     };
     await renumber('in-2b', 'out-2b', {from: 'b', to: 'b2'});
     assert(savLabel('out-2b')?.name === 'Friday set' && !savLabel('out-2'), `its .sav label follows: ${JSON.stringify(savLabel('out-2b'))}`);
     log.open = true; log.dispatchEvent(new Event('toggle'));
-    assert(/Deck B: its FM-1 is back on new ports \(out-2 -> out-2b\)/.test(log.querySelector('.dj-log-text').textContent), 'logged: back on new ports');
+    assert(/Deck B: its FM-1 is back \(on new ports, out-2 -> out-2b\)/.test(log.querySelector('.dj-log-text').textContent), 'logged: back on new ports');
     log.open = false;
     assert(djState().decks[0].key === 'out-1', 'deck A untouched');
     await renumber('in-2', 'out-2', {from: 'b2', to: 'b'});
+    B.playing = playingWas9;   /* (step 10 chooses B again at once) */
 
     // 10. each deck sets its FM-1 up for the page's clock by itself (0.9.98-dev.2): the MIDI settings it needs
     // (CLOCK IN, TRANSPORT, PC CUE; CLOCK OUT kept) and LSDj's SYNC to KEYBD while stopped; what it can't, on the
@@ -1251,6 +1284,9 @@ export async function runDjRenameTests() {
     const inUse = /LSDj-AAA/.test($('device').textContent) ? A : B, other = inUse === A ? B : A, oi = other === A ? 0 : 1;
     [...document.querySelectorAll('.dj-deck')][oi].querySelector('.dj-play').click();
     await until(() => djState().decks[oi].clock?.running && clocks(other) > 10, 'the other deck plays');
+    other.playing = 15;   /* (its LSDj playing) */
+    await until(() => djState().decks[oi].seenPlaying, 'the other deck seen playing', 3000);
+    const transport = () => other.midi.filter(m => m[0] === 0xfa || m[0] === 0xfb || m[0] === 0xfc).length, t0 = transport();
     /* the one in use pulled out; the other's ports gone and back at once under new ids (its replies on the new input) */
     const oldIn = other.input, oldOut = other.output;
     inUse.input.state = inUse.output.state = oldIn.state = oldOut.state = 'disconnected';
@@ -1260,8 +1296,10 @@ export async function runDjRenameTests() {
     access.inputs = new Map([['r', newIn]]); access.outputs = new Map([['r', newOut]]);
     for (const p of [inUse.input, inUse.output, oldIn, oldOut, newIn, newOut]) fire(p);
     await until(() => djState().decks[oi].key === `out-${other.n}r`, () => `its deck takes the FM-1 back on its new ports: deck key ${djState().decks[oi].key}`, 15000);
-    await until(() => djState().decks[oi].clock?.running, 'and plays again (from the next bar)', 8000);
-    return `PASS DJ rename: the FM-1 in use pulled out and the other's ports named again at once: deck ${'AB'[oi]} took its FM-1 back on out-${other.n}r and plays`;
+    await until(() => !djState().decks[oi].rejoin, 'its LIVE seen on the new ports', 8000);
+    { const c = clocks(other); await until(() => clocks(other) > c + 5, 'its clock reaches the new port', 3000); }
+    assert(djState().decks[oi].clock?.running && transport() === t0, `played on: no Stop or Start sent (${transport() - t0})`);
+    return `PASS DJ rename: the FM-1 in use pulled out and the other's ports named again at once: deck ${'AB'[oi]} took its FM-1 back on out-${other.n}r and played on (its clock kept, no Stop or Start)`;
   } finally {
     if (descriptor) Object.defineProperty(navigator, 'requestMIDIAccess', descriptor); else delete navigator.requestMIDIAccess;
   }
