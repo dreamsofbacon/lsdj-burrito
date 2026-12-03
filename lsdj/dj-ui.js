@@ -905,8 +905,10 @@ async function deckTheme(d, l) {
    without it each time (in one go, before the page is drawn: nothing flickers) */
 function fitDeck(box) {
   if (!box.isConnected) return;
-  box.classList.remove('compact');
-  if (box.scrollHeight > box.clientHeight + 1) box.classList.add('compact');
+  box.classList.remove('compact', 'tight');
+  const over = () => box.scrollHeight > box.clientHeight + 1;
+  if (over()) box.classList.add('compact');
+  if (over()) box.classList.add('tight');   /* (still not: the gaps between its rows closer, index.html) */
 }
 
 function paintDeck(d, vars) {

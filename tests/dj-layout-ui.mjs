@@ -34,6 +34,11 @@ export async function runDjLayoutTests() {
   /* at the bottom, after the decks; closed by default, the jog there */
   assert(crate.parentElement === $('.dj-grid').parentElement && crate.compareDocumentPosition($('.dj-grid')) & Node.DOCUMENT_POSITION_PRECEDING, 'the crate after the decks');
   assert(!crate.classList.contains('open') && jog(), 'closed by default, the jog wheel shown');
+  /* the artist guide's deck (deck-art.js DECK) is this deck: its size and its screen's place, in the stage's pixels */
+  { const {DECK} = await import('../lsdj/deck-art.js'), D = $('.dj-deck-a').getBoundingClientRect(), v = $('.dj-deck-a .dj-view-box').getBoundingClientRect();
+    const near = (a, b) => Math.abs(a - b) <= 3, sc = DECK.parts.find(p => p.screen);
+    assert(near(D.width / z, DECK.w) && near(D.height / z, DECK.h) && near((v.left - D.left) / z, sc.x) && near((v.top - D.top) / z, sc.y),
+      `deck-art.js DECK (${DECK.w} × ${DECK.h}, screen at ${sc.x},${sc.y}) is the deck now: ${Math.round(D.width / z)} × ${Math.round(D.height / z)}, screen at ${Math.round((v.left - D.left) / z)},${Math.round((v.top - D.top) / z)}`); }
   noScroll('closed');
   /* open: the compact row; closed again: the jog */
   $('.crate-toggle').click(); await sleep(100);

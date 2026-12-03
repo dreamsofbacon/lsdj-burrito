@@ -8,17 +8,17 @@ import {addToLibrary, updateLibrary, libraryFiles} from './kit-library.js';
 import {imageExt} from './burrito-file.js';
 
 export const KIND = 'deck', DIM = 0.55, MAX_SIDE = 2000;
-/* a deck in Perform's 1920 × 1080 stage, crate closed (measured: tests/deck-art-ui.mjs checks it): its size and where
+/* a deck in Perform's 1920 × 1080 stage, crate closed, the mixer between (measured: tests/dj-layout-ui.mjs checks it): its size and where
    its parts sit, for the guide and the preview */
-export const DECK = {w: 740, h: 794, parts: [
-  {name: 'name and FM-1', x: 11, y: 9, w: 718, h: 33},
-  {name: 'screen (320 × 288)', x: 242, y: 48, w: 320, h: 288, screen: true},
-  {name: 'pads', x: 11, y: 344, w: 718, h: 28},
-  {name: 'jog wheel', x: 232, y: 380, w: 281, h: 281, round: true},
-  {name: 'CUE · PLAY', x: 11, y: 380, w: 78, h: 281},
-  {name: 'SYNC · tempo', x: 657, y: 380, w: 72, h: 281},
-  {name: 'tempo buttons', x: 11, y: 676, w: 718, h: 29},
-  {name: 'settings', x: 11, y: 712, w: 718, h: 71}]};
+export const DECK = {w: 672, h: 789, parts: [
+  {name: 'name and FM-1', x: 11, y: 9, w: 650, h: 33},
+  {name: 'screen (320 × 288)', x: 208, y: 48, w: 320, h: 288, screen: true},
+  {name: 'pads', x: 11, y: 344, w: 650, h: 28},
+  {name: 'jog wheel', x: 201, y: 380, w: 276, h: 276, round: true},
+  {name: 'CUE · PLAY', x: 11, y: 380, w: 78, h: 276},
+  {name: 'SYNC · tempo', x: 589, y: 380, w: 72, h: 276},
+  {name: 'tempo buttons', x: 11, y: 670, w: 650, h: 29},
+  {name: 'settings', x: 11, y: 707, w: 650, h: 71}]};
 const MIME = {png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif'};
 export const mimeOf = bytes => MIME[imageExt(bytes)] || 'application/octet-stream';
 /* a link the credit may show: http(s) only */
