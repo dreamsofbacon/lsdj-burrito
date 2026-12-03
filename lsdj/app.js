@@ -427,7 +427,15 @@ async function checkRestarts() {
     /* (0.9.98-dev.35) a hang's interrupts: is the main code starved by one that keeps coming back? */
     if (r.why === 'hang') { let hd = null; try { hd = await l.hangDiag?.(); } catch { hd = null; } if (hd) logEvent(`${who}: the hang's interrupts: ${hangDiagText(hd)}.`);
       let tr = null; try { tr = await l.hangTrail?.(); } catch { tr = null; } if (tr) logEvent(`${who}: the hang's trail: ${hangTrailText(tr)}.`); }   /* (dev.36) */
+    /* (0.9.98-dev.38) a watchdog reset: where CPU0 was before it (the marks and PCs kept through the reset) */
+    if (r.why === 'watchdog') { let tr = null; try { tr = await l.hangTrail?.(); } catch { tr = null; } if (tr?.watchdog) logEvent(`${who}: before the watchdog: ${watchdogTrailText(tr)}.`); }
   }
+}
+/* 0.9.98-dev.38: a watchdog reset's trail (link.js hangTrailFrom, watchdog): the last marks, each before the newest */
+function watchdogTrailText(x) {
+  const h = v => `0x${(v >>> 0).toString(16).toUpperCase().padStart(8, '0')}`, name = m => TRAIL_MARKS[m] ? `${m} ${TRAIL_MARKS[m]}` : `${m}`;
+  return `the main loop's last 16 marks, oldest first: ${x.marks.map(m => `${name(m.at)} (${m.msAgo} ms before the last)`).join(', ')}; ` +
+    `the scan interrupt's last PCs ${x.scanPcs.map(h).join(' ')}; the sound's ${x.soundPcs.map(h).join(' ')}`;
 }
 /* 0.9.98-dev.36: a hang's main-loop trail (link.js hangTrailFrom): which part of a pass CPU0 was going round */
 function hangTrailText(x) {

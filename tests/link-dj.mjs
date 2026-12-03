@@ -124,6 +124,14 @@ for (const [name, d, words, batt] of [
   assert.equal(x.passes, 500); assert.equal(x.feedsSeen, 80); assert.equal(x.lastFeedMs, 6100); assert.equal(x.seenFeedMs, 6050);
   assert.deepEqual(x.marks.map(m => [m.at, Math.round(m.msAgo)]), [[1, 20], [2, 10], [14, 1]], 'only the 3 marks made, oldest first');
   const {link: l2} = fake(() => [1, []]); assert.equal(await l2.hangTrail(), null); }
+/* (0.9.98-dev.38) after a watchdog reset: count 0xFFFFFFFF -> the PCs and the 16 marks, times before the newest */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const ring = Array.from({length: 16}, (_, i) => ((i === 15 ? 20 : 14) << 24 | (1000 + i * 2400 / 256 * 10 / 10)) >>> 0);
+  const w = [0xFFFFFFFF, 77, 1, 2, 3, 4, 5, 6, 7, 8, ...ring];
+  const {link} = fake(() => [0, w.flatMap(le)]);
+  const x = await link.hangTrail();
+  assert.ok(x.watchdog); assert.deepEqual(x.scanPcs, [1, 2, 3, 4]); assert.deepEqual(x.soundPcs, [5, 6, 7, 8]);
+  assert.equal(x.marks.length, 16); assert.equal(x.marks[15].at, 20); assert.equal(x.marks[15].msAgo, 0); }
 /* (0.9.98-dev.33) a hang's rescue gate: CPU1 running but parked by a save, CPU0 on one PC; the last stall's PC in 25 bits */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const w = Array(31).fill(0); w[1] = 254; w[0] = 1;

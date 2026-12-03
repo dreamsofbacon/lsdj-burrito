@@ -609,8 +609,16 @@ export function hangDiagFrom(w) {
    marks: [{at (the mark: board.c BC), msAgo}] oldest first (only those made)} */
 export const TRAIL_MARKS = {1: 'top of a pass', 2: 'watchdog fed', 3: 'USB and diagnostics served', 4: 'screen mirror sent', 5: 'link polled',
   7: 'MIDI clock out: in', 8: 'MIDI clock out: done', 9: 'CPU1 checks', 10: 'frame and input', 11: 'CPU0 frame', 12: 'display',
-  13: 'CPU meter', 14: 'end of a pass', 15: 'picture shown'};
+  13: 'CPU meter', 14: 'end of a pass', 15: 'picture shown',
+  20: 'flash erase: in', 21: 'flash erase: done', 22: 'flash write: in', 23: 'flash write: done'};   /* (20-23: dev.38) */
 export function hangTrailFrom(w) {
+  /* (0.9.98-dev.38) after a watchdog reset (count 0xFFFFFFFF): the interrupts' last PCs and the last 16 marks from
+     before it, each mark's time before the newest mark -> {watchdog: true, build, scanPcs, soundPcs, marks} */
+  if (w[0] === 0xFFFFFFFF) {
+    const ring = w.slice(10, 26), last = ring[15] & 0xFFFFFF;
+    return {watchdog: true, build: w[1], scanPcs: w.slice(2, 6), soundPcs: w.slice(6, 10),
+      marks: ring.map(v => ({at: v >>> 24, msAgo: Math.round(((last - (v & 0xFFFFFF)) & 0xFFFFFF) * 256 / 2400) / 10}))};
+  }
   const now = w[7], ms = t => ((now - t) >>> 0) / 24000;
   const made = Math.min(w[9], 16), nowHi = now >>> 8 & 0xFFFFFF;
   const marks = w.slice(10, 26).slice(16 - made).map(v => ({at: v >>> 24, msAgo: Math.round(((nowHi - (v & 0xFFFFFF)) & 0xFFFFFF) * 256 / 2400) / 10}));
