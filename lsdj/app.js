@@ -373,8 +373,32 @@ async function cpu1FaultLog(d) {
   const r = await l.restartInfo().catch(() => null);
   if (r?.cpu1Fault) logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): ${cpu1FaultText(r.cpu1Fault)}.`);
 }
+/* 0.9.98-dev.39: the sound's gaps (link.js audioGapsFrom), asked every 5 s while a deck shows the FM-1: each time
+   blocks were lost (the AUDIO rate on the CPU meter falls under 44,117) or the emulator ran dry, once in the Log, with
+   where CPU0 was. A fresh page logs what it finds since power-on, once. */
+const gapSaid = new Map(), gapAsked = new Map(), GAP_EVERY_MS = 5000;
+const gapText = g => `${g.ms} ms after the one before (5.8 normal), CPU0 at ${hex8(g.pc)}, the main loop's last mark ${g.mark ? (TRAIL_MARKS[g.mark] ? `${g.mark} ${TRAIL_MARKS[g.mark]}` : g.mark) : 'none'}, the longest sound interrupt in its second before it ${g.beforeUs} µs, ${g.agoS} s ago`;
+async function noteGaps(d) {
+  if (!d) return;
+  const k = portKey(d), t = gapAsked.get(k);
+  if (t === 'busy' || (t && Date.now() - t < GAP_EVERY_MS)) return;
+  const l = djLinkFor(k); if (!l?.audioGaps) return;
+  gapAsked.set(k, 'busy');
+  let g = null; try { g = await l.audioGaps(); } catch { g = null; }
+  gapAsked.set(k, Date.now());
+  if (!g) return;
+  const seen = gapSaid.get(k), was = seen && g.blocks >= seen.blocks ? seen : null;   /* (fewer blocks: it restarted, counts from 0) */
+  gapSaid.set(k, g);
+  const gaps = g.gaps - (was?.gaps ?? 0), under = g.underruns - (was?.underruns ?? 0);
+  if (gaps <= 0 && under <= 0) return;
+  const who = `FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware})`;
+  const what = [gaps > 0 ? `the sound lost ${g.lost - (was?.lost ?? 0)} block(s) of 5.8 ms in ${gaps} late interrupt(s); the latest came ${gapText(g.latest)}` : '',
+    under > 0 ? `the emulator ran dry ${under} time(s) (less than a block ready: LSDj on CPU1 behind or paused)` : ''].filter(Boolean).join('; ');
+  logEvent(`${who}: ${what}. Since power-on: ${g.gaps} late, ${g.lost} blocks lost, ${g.underruns} ran dry; the longest sound interrupt ${g.isrMaxUs} µs`
+    + `${g.longest ? `; the longest gap came ${gapText(g.longest)}` : ''}.`);
+}
 function noteSpeed(d, l) {
-  noteRescue(d, l); noteCpu1(d, l);
+  noteRescue(d, l); noteCpu1(d, l); void noteGaps(d);
   if (!d || !l?.speed) return;
   const k = portKey(d), at = speedSaid.get(k);
   if (at != null && Date.now() - at < SPEED_EVERY_MS) return;

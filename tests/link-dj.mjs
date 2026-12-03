@@ -132,6 +132,16 @@ for (const [name, d, words, batt] of [
   const x = await link.hangTrail();
   assert.ok(x.watchdog); assert.deepEqual(x.scanPcs, [1, 2, 3, 4]); assert.deepEqual(x.soundPcs, [5, 6, 7, 8]);
   assert.equal(x.marks.length, 16); assert.equal(x.marks[15].at, 20); assert.equal(x.marks[15].msAgo, 0); }
+/* (0.9.98-dev.39) AUDIO_GAPS: 16 words -> counts, the longest and latest gaps (ms, PC, mark, the one before, s ago) */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const w = [10000, 2, 5, 1, 72000, 24 * 23500, 0x0200ABCD, (20 << 24 | 5) >>> 0, 24 * 3000, 4000, 24 * 12000, 0x02001234, 0, 24 * 2000, 9000, 10000];
+  const {link} = fake(() => [0, w.flatMap(le)]);
+  const x = await link.audioGaps();
+  assert.deepEqual([x.blocks, x.gaps, x.lost, x.underruns, x.isrMaxUs], [10000, 2, 5, 1, 3000]);
+  assert.deepEqual(x.longest, {ms: 23.5, pc: 0x0200ABCD, mark: 20, beforeUs: 3000, agoS: 6});
+  assert.deepEqual(x.latest, {ms: 12, pc: 0x02001234, mark: 0, beforeUs: 2000, agoS: 1});
+  const {link: l2} = fake(() => [0, Array(16).fill(0).flatMap(le)]); const y = await l2.audioGaps(); assert.equal(y.longest, null); assert.equal(y.latest, null);
+  const {link: l3} = fake(() => [1, []]); assert.equal(await l3.audioGaps(), null, 'older firmware'); }
 /* (0.9.98-dev.33) a hang's rescue gate: CPU1 running but parked by a save, CPU0 on one PC; the last stall's PC in 25 bits */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const w = Array(31).fill(0); w[1] = 254; w[0] = 1;

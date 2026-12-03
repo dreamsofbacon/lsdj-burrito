@@ -8,7 +8,7 @@ import {logEvent} from './conn-log.js';
 
 export const OP = {INFO: 0x01, READ: 0x02, BEGIN: 0x03, CHUNK: 0x04, COMMIT: 0x05, ABORT: 0x06,
   SETTINGS_GET: 0x10, SETTINGS_SET: 0x11, FX_GET: 0x12, FX_SET: 0x13, THEME_GET: 0x14, THEME_SET: 0x15,
-  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, HANG_TRAIL: 0x1C, LIVE: 0x20,
+  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, HANG_TRAIL: 0x1C, AUDIO_GAPS: 0x1D, LIVE: 0x20,
   CART_INFO: 0x22, CART_READ: 0x23, MUTE_SET: 0x24, SCREEN_INFO: 0x25, SCREEN_ROW: 0x26,
   SCREEN_SYNC: 0x27, SCREEN_PIXELS: 0x28, SCREEN_FRAME: 0x29, REVERB_GET: 0x2A, REVERB_SET: 0x2B, PAD_SET: 0x2C,
   REVERB_SENDS_GET: 0x2D, REVERB_SENDS_SET: 0x2E, VOLUME_SET: 0x2F, SEQ_SET: 0x30, SONG_ROWS: 0x31, SYNC_SET: 0x32,
@@ -469,6 +469,13 @@ export class Link {
     if (r.data.length !== 4 * 26) throw new LinkError('Invalid hang trail from the FM-1.');
     return hangTrailFrom(Array.from({length: 26}, (_, i) => rd32(r.data, 4 * i)));
   }
+  /* 0.9.98-dev.39, AUDIO_GAPS: the sound's gaps since power-on (audioGapsFrom); null: older firmware */
+  async audioGaps() {
+    const r = await this.req(OP.AUDIO_GAPS, [], {timeout: 600, retries: 1, allow: [0, 1]});
+    if (r.status) return null;
+    if (r.data.length !== 4 * 16) throw new LinkError('Invalid sound gaps from the FM-1.');
+    return audioGapsFrom(Array.from({length: 16}, (_, i) => rd32(r.data, 4 * i)));
+  }
   async lastRestart() {
     const r = await this.req(OP.LAST_RESTART, [], {timeout: 600, retries: 1, allow: [0, 1]});
     if (r.status) return null;
@@ -610,7 +617,19 @@ export function hangDiagFrom(w) {
 export const TRAIL_MARKS = {1: 'top of a pass', 2: 'watchdog fed', 3: 'USB and diagnostics served', 4: 'screen mirror sent', 5: 'link polled',
   7: 'MIDI clock out: in', 8: 'MIDI clock out: done', 9: 'CPU1 checks', 10: 'frame and input', 11: 'CPU0 frame', 12: 'display',
   13: 'CPU meter', 14: 'end of a pass', 15: 'picture shown',
-  20: 'flash erase: in', 21: 'flash erase: done', 22: 'flash write: in', 23: 'flash write: done'};   /* (20-23: dev.38) */
+  20: 'flash erase: in', 21: 'flash erase: done', 22: 'flash write: in', 23: 'flash write: done',   /* (20-23: dev.38) */
+  24: 'sound test: interrupts off', 25: 'sound test: done'};   /* (24-25: dev.39, TEST AGAP) */
+/* 0.9.98-dev.39, the sound's gaps since power-on (firmware board.c aud_gap_note / lk_audio_gaps, 16 words): the DAC plays
+   one 5.8 ms block while the sound interrupt fills the next; an interrupt over 1.5 blocks after the last is a gap, and
+   each whole block past the first was lost (played again) -> {blocks (filled), gaps, lost (blocks), underruns (the
+   emulator's ring had less than a block), isrMaxUs (the longest sound interrupt), longest, latest: {ms (from the
+   interrupt before), pc (where CPU0 was), mark (the main loop's last, TRAIL_MARKS; 0 none), beforeUs (how long the
+   interrupt before took), agoS} or null} */
+export function audioGapsFrom(w) {
+  const gap = i => w[i] ? {ms: Math.round(w[i] / 2400) / 10, pc: w[i + 1] >>> 0, mark: w[i + 2] >>> 24, beforeUs: Math.round(w[i + 3] / 24),
+    agoS: Math.round(((w[15] - w[i + 4]) >>> 0) / 100) / 10} : null;
+  return {blocks: w[0] >>> 0, gaps: w[1] >>> 0, lost: w[2] >>> 0, underruns: w[3] >>> 0, isrMaxUs: Math.round(w[4] / 24), longest: gap(5), latest: gap(10)};
+}
 export function hangTrailFrom(w) {
   /* (0.9.98-dev.38) after a watchdog reset (count 0xFFFFFFFF): the interrupts' last PCs and the last 16 marks from
      before it, each mark's time before the newest mark -> {watchdog: true, build, scanPcs, soundPcs, marks} */
