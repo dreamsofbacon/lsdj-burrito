@@ -832,19 +832,23 @@ export async function runDjUiTests() {
     const crate = document.querySelector('.dj-crate');
     const cart = name => [...crate.querySelectorAll('.crate-cart')].find(c => c.querySelector('.crate-name').value === name);
     const card = () => cart('Friday');
-    await until(() => card() && /HOUSE/.test(card().textContent) && /2 songs/.test(card().textContent), `the card: its songs: ${crate.textContent}`);
+    await until(() => card() && /♪ 2/.test(card().textContent) && /2 songs/.test(card().textContent), `the card: its songs: ${crate.textContent}`);
+    /* (2026-12-04) its songs, its label and the rest open in a panel over the crate (one at a time), never in the card */
+    const pane = () => document.querySelector('.crate-popover:not([hidden])');
+    const closeAll = () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    const more = (c, text) => { [...c.querySelectorAll('button')].find(b => b.textContent === '⋯').click(); [...pane().querySelectorAll('button')].find(b => b.textContent === text).click(); };
     const cardBtn = (text, c = card()) => [...c.querySelectorAll('button')].find(b => b.textContent === text);
     assert(cardBtn('Load A') && cardBtn('Load B'), 'Load A and Load B on the card');
     /* its label: the dot opens the editor; a swatch, any colour (light: dark text), a picture (kept in this browser), No picture */
     card().querySelector('.crate-colour').click();
-    await until(() => card().querySelector('.cart-label-edit'), 'the label editor');
-    card().querySelector('.cart-swatch[data-color=purple]').click();
+    await until(() => pane()?.querySelector('.cart-label-edit'), 'the label editor');
+    pane().querySelector('.cart-swatch[data-color=purple]').click();
     await until(() => card().dataset.color === 'purple', 'purple');
-    { const cc = card().querySelector('.cart-custom'); cc.value = '#ffee00'; cc.dispatchEvent(new Event('change')); }
+    { const cc = pane().querySelector('.cart-custom'); cc.value = '#ffee00'; cc.dispatchEvent(new Event('change')); }
     await until(() => card().style.getPropertyValue('--lab') === '#ffee00' && card().style.getPropertyValue('--lab-ink') === '#2a2925', 'any colour; a light one gets dark text');
     { const cv = Object.assign(document.createElement('canvas'), {width: 64, height: 64}); cv.getContext('2d').fillRect(0, 0, 64, 64);
       const pt = new DataTransfer(); pt.items.add(new File([await new Promise(r => cv.toBlob(r, 'image/png'))], 'art.png', {type: 'image/png'}));
-      const fi = card().querySelector('.cart-label-edit input[type=file]'); fi.files = pt.files; fi.dispatchEvent(new Event('change')); }
+      const fi = pane()?.querySelector('.cart-label-edit input[type=file]'); fi.files = pt.files; fi.dispatchEvent(new Event('change')); }
     /* (0.9.98-dev.30 page) sized and cropped first: the dialog shows the cart; Use this artwork */
     const use = await until(() => document.querySelector('dialog.cart-crop[open] .cc-acts button.primary'), 'the artwork dialog');
     await until(() => document.querySelector('dialog.cart-crop .cc-preview .cf .crate-art'), 'the cart in the dialog shows the crop');
@@ -852,13 +856,13 @@ export async function runDjUiTests() {
     await until(() => card().querySelector('.crate-art') && !document.querySelector('dialog.cart-crop'), 'the picture on the label');
     { const f = (await libraryFiles()).find(x => x.id === JSON.parse(localStorage.getItem('dj-crate')).find(i => i.name === 'Friday').img);
       assert(f?.src?.length && f.bytes.length, 'the crop kept with the picture it came from (Re-crop…)'); }
-    assert([...card().querySelectorAll('.cart-pic-acts button')].some(b => b.textContent === 'Re-crop…'), 'Re-crop… offered');
+    assert([...pane().querySelectorAll('.cart-pic-acts button')].some(b => b.textContent === 'Re-crop…'), 'Re-crop… offered');
     { const kept = JSON.parse(localStorage.getItem('dj-crate')).find(i => i.name === 'Friday');
       assert(kept.color === '#ffee00' && /^[0-9a-f]{64}$/.test(kept.img), `kept: ${JSON.stringify(kept)}`); }
-    [...card().querySelectorAll('.cart-pic-acts button')].find(b => b.textContent === 'No picture').click();
+    [...pane().querySelectorAll('.cart-pic-acts button')].find(b => b.textContent === 'No picture').click();
     await until(() => !card().querySelector('.crate-art'), 'No picture');
     card().querySelector('.crate-colour').click();
-    await until(() => !card().querySelector('.cart-label-edit'), 'the editor closed');
+    await until(() => !pane(), 'the editor closed');
     const realConfirm = window.confirm, bSend = B.output.send;
     let confirmed = 0;
     window.confirm = () => { confirmed++; return true; };
@@ -894,7 +898,7 @@ export async function runDjUiTests() {
         const cv = Object.assign(document.createElement('canvas'), {width: 40, height: 40}); cv.getContext('2d').fillRect(0, 0, 20, 40);
         const png = new Uint8Array(await (await new Promise(r => cv.toBlob(r, 'image/png'))).arrayBuffer());
         const tpl = await keepTemplate(png, {title: 'Neon', artist: 'Some Artist', link: 'https://example.com', dim: 0.4});
-        const pickArt = () => card().querySelector('.cart-deck-pick'), deckEl = n => document.querySelectorAll('.dj-deck')[n];
+        const pickArt = () => pane()?.querySelector('.cart-deck-pick'), deckEl = n => document.querySelectorAll('.dj-deck')[n];
         card().querySelector('.crate-colour').click();
         await until(() => pickArt() && [...pickArt().options].some(o => o.value === tpl.id), 'Deck art on the label, the template offered');
         pickArt().value = tpl.id; pickArt().dispatchEvent(new Event('change'));
@@ -914,9 +918,10 @@ export async function runDjUiTests() {
         const sh = JSON.parse(localStorage.getItem('dj-crate')).find(i => i.name === 'Shared');
         assert(sh.deck === tpl.id && sh.color === 'teal' && sh.rom, `opened with its template and LSDj: ${JSON.stringify(sh)}`);
         assert(/exactly as shared/.test(crate.querySelector('.crate-status').textContent), `rebuilt exactly: ${crate.querySelector('.crate-status').textContent}`);
-        [...cart('Shared').querySelectorAll('button')].find(b => b.textContent === '✕').click();
-        await until(() => cart('Shared').querySelector('.crate-ask'), 'remove asks');
-        [...cart('Shared').querySelectorAll('.crate-ask button')].find(b => b.textContent === 'Remove').click();
+        more(cart('Shared'), 'Take it out of the crate…');
+        await until(() => /Take "Shared" out/.test(pane()?.querySelector('.crate-ask')?.textContent), 'remove asks, in its panel');
+        assert(!document.querySelectorAll('.crate-popover:not([hidden])')[1], 'one panel at a time');
+        [...pane().querySelectorAll('.crate-ask button')].find(b => b.textContent === 'Remove').click();
         await until(() => !cart('Shared'), 'Shared removed');
         /* None: gone */
         if (!pickArt()) card().querySelector('.crate-colour').click();
@@ -924,7 +929,7 @@ export async function runDjUiTests() {
         pickArt().value = ''; pickArt().dispatchEvent(new Event('change'));
         await until(() => !deckEl(0).classList.contains('has-art') && credit.hidden, 'None: the deck plain again');
         card().querySelector('.crate-colour').click();
-        await until(() => !card().querySelector('.cart-label-edit'), 'the editor closed');
+        await until(() => !pane(), 'the editor closed');
       }
       /* held: loads at once, no question (Load A again: the same songs) */
       const heldFrom = A.begins, holdBtn = cardBtn('Load A');
@@ -960,14 +965,27 @@ export async function runDjUiTests() {
       search.value = ''; search.dispatchEvent(new Event('input'));
       [...crate.querySelectorAll('[data-crate-view]')].find(b => b.dataset.crateView === 'cards').click();
       /* Grab B: a copy of B's songs as a new card; B keeps its songs and keeps playing */
-      const bBegins = B.begins;
+      const bBegins = B.begins, nCards = crate.querySelectorAll('.crate-cart').length;
       [...crate.querySelectorAll('.crate-top button')].find(b => b.textContent === 'Grab B').click();
-      await until(() => [...crate.querySelectorAll('.crate-cart')].some(c => /TECHNO/.test(c.textContent)), `Grab B: B's songs in the crate: ${crate.textContent}`, 20000);
+      await until(() => crate.querySelectorAll('.crate-cart').length > nCards, `Grab B: B's songs in the crate: ${crate.textContent}`, 20000);
+      { const g = [...crate.querySelectorAll('.crate-cart')].find(c => c !== card()); g.querySelector('[data-pop=songs]').click();
+        await until(() => /TECHNO/.test(pane()?.textContent), `Grab B: B's songs: ${pane()?.textContent}`); closeAll(); }
       assert(B.begins === bBegins && dB.clock.running, 'B: nothing written, still playing');
-      /* ✕ asks on the card, Remove takes it out */
-      cardBtn('✕').click();
-      assert(/Take "Friday" out of the crate/.test(ask()?.textContent || ''), 'remove: asked on the card');
-      [...ask().querySelectorAll('button')].find(b => b.textContent === 'Remove').click();
+      /* its songs in the panel: a song's A asks there; Esc closes it */
+      [...card().querySelectorAll('button')].find(b => b.textContent === '♪ 2').click();
+      await until(() => pane() && /HOUSE/.test(pane().textContent) && /ACID/.test(pane().textContent), 'the songs, in its panel');
+      { const r = crate.getBoundingClientRect(); { const p = pane().getBoundingClientRect(), c = card().getBoundingClientRect(); assert(p.bottom <= c.top + 1 || p.top >= c.bottom - 1, 'the panel beside the card, not in it'); }
+        [...pane().querySelectorAll('.crate-song')].find(x => /ACID/.test(x.textContent)).querySelector('.crate-song-acts button').click();
+        await until(() => /opens on ACID/.test(pane()?.querySelector('.crate-ask')?.textContent), 'asked in the panel');
+        assert(Math.abs(crate.getBoundingClientRect().height - r.height) < 1, 'the crate never grew'); }
+      [...pane().querySelectorAll('.crate-ask button')].find(b => b.textContent === 'Cancel').click();
+      document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+      await until(() => !pane(), 'Esc: closed');
+      /* ⋯ › Take it out: asks in the panel, Remove takes it out */
+      more(card(), 'Take it out of the crate…');
+      const pAsk = () => pane()?.querySelector('.crate-ask');
+      assert(/Take "Friday" out of the crate/.test(pAsk()?.textContent || ''), 'remove: asked in its panel');
+      [...pAsk().querySelectorAll('button')].find(b => b.textContent === 'Remove').click();
       await until(() => !card(), 'removed');
       assert(confirmed === 0, `the browser's confirm() never used: ${confirmed}`);
     } finally { window.confirm = realConfirm; B.output.send = bSend; }

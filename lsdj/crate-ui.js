@@ -251,7 +251,6 @@ async function tidy(before) {
 }
 /* a card's label: its colour, its artwork (cropped here: cart-crop.js; kept in this browser with the picture it
    came from, src, for Re-crop…) */
-const labelOpen = new Set();
 async function setArt(item, {img, src}) {
   try {
     const p = await addToLibrary('img', `${item.name}.jpg`, img, src ? {src} : {});
@@ -343,7 +342,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
    included, so its FM-1 stopped too (Colin's test). */
 export async function loadOnto(id, i, slot = null) {
   const item = items.find(x => x.id === id), d = (dj.decks?.() || [])[i];
-  asking = null;
+  asking = null; if (pop?.id === id) pop = null;
   if (!item || !d) return draw();
   if (d.kind !== 'fm1' || d.key == null) { draw(); return say(`Deck ${d.name}: choose an FM-1 for it first.`, 'warn'); }
   if (busyDeck >= 0 || installing()) { draw(); return say('Another FM-1 is loading. Wait for it to finish.', 'warn'); }
@@ -463,6 +462,7 @@ export function dropOnDeck(e, i) {
   return true;
 }
 function askLoad(id, i, slot = null) {
+  if (pop && pop.id !== id) pop = null;
   asking = {id, i, slot}; setOpen(true); drawList();
   /* songs alone: the LSDj its FM-1 runs (its title, then that LSDj's song format), to say when it can't open them; a
      card with its LSDj: whether that FM-1 has it already (then only the songs go) */
@@ -566,8 +566,8 @@ function setView(v) {
 }
 
 /* a card: the one cartridge (cart-face.js): its artwork or colour and initials, the name (edited on the strip), the
-   LSDj and songs, the decks holding it, a warning badge; under it Songs (each song's blocks, the LSDj's kits), what's
-   wrong in words, Load A / Load B, Pair, ⇩, ✕. The artwork window opens the label editor (colour, artwork) */
+   LSDj and songs, the decks holding it, a warning badge; under it one row: Load A / Load B, Pair or a fix, ♪ (its
+   songs) and ⋯ (download, kits, take it out), each a panel over the crate (drawPop). The artwork window: its label */
 function card(item, reorder) {
   const t = describe(item, bytesOf), decks = fm1Decks(), on = heldBy(item, t);
   const name = el('input', {type: 'text', value: item.name, className: 'crate-name', maxLength: 60,
@@ -579,29 +579,20 @@ function card(item, reorder) {
   const noLsdj = !item.rom && item.sav;
   const romBytes = item.rom && bytesOf(item.rom), tooBig = !!(romBytes && !fitsNow(romBytes, item.rom));
   const canPair = pairFrom && pairFrom !== item.id && (() => { const o = items.find(x => x.id === pairFrom); return o && !!o.rom !== !!item.rom && !!o.sav !== !!item.sav; })();
-  const editing = labelOpen.has(item.id);
+  const editing = pop?.id === item.id && pop.kind === 'label';
   const picUrl = item.img ? imageUrl(item.img, bytesOf(item.img)) : null;
   const tooNewText = t.tooNew.length ? `LSDj ${t.version} can't open ${t.tooNew.join(', ')} (saved by a newer LSDj${needsOf(t, t.tooNew) ? `: needs ${needsOf(t, t.tooNew)}` : ''})` : null;
   const warn = noLsdj ? 'no LSDj' : tooBig ? 'too big' : t.tooNew.length ? 'newer songs' : null;
   const face = cartFace({name: item.name, color: item.color, art: picUrl, decks: on, warn, meta, nameInput: name, editing,
     warnTitle: noLsdj ? 'No LSDj: not a whole cartridge' : tooBig ? 'Too big for the FM-1 with all its kits' : tooNewText || '',
     badges: !item.sav ? [{text: 'LSDj only', kind: 'kind', title: 'An LSDj with no songs: Pair it with a .sav'}] : [],
-    onLabel: () => { if (editing) labelOpen.delete(item.id); else labelOpen.add(item.id); drawList(); }});
-  const editor = editing ? labelEditor({color: item.color, hasImage: !!item.img, name: item.name, meta,
-    onColor: c => { items = recolorItem(items, item.id, c); save(); drawList(); },
-    onArt: art => setArt(item, art),
-    original: () => files.get(item.img)?.src ?? null,
-    onError: m => say(`${item.name}: ${m}`, 'bad'),
-    onNoImage: async () => { const before = items; items = setImage(items, item.id, null); save(); await tidy(before); drawList(); },
-    deck: {value: item.deck, options: deckTemplates(), onChange: id => { items = setDeck(items, item.id, id); save(); drawList(); dj.artChanged?.(); }}}) : null;
-  const songs = t.missing ? null : el('details', {className: 'crate-songs', open: openSongs.has(item.id),
-    ontoggle: e => { if (e.currentTarget.open) openSongs.add(item.id); else openSongs.delete(item.id); }},
-    el('summary', {textContent: item.sav ? `Songs (${t.songs.length})` : 'Kits'}),
-    item.sav ? (t.songList.length ? el('ol', {className: 'crate-songlist mono'}, ...t.songList.map(s => songRow(item, t, s)))
-      : el('p', {className: 'hint', textContent: 'No songs saved.'})) : null,
-    item.sav && t.free != null ? el('p', {className: 'hint', textContent: `${t.free} blocks free`}) : null,
-    item.rom ? el('p', {className: 'hint', textContent: t.kits.length ? `Kits: ${t.kits.join(', ')}` : 'No kits.'}) : null);
-  const c = el('div', {className: `crate-cart${pairFrom === item.id ? ' pairing' : ''}${on.length ? ' on-deck' : ''}`, draggable: true,
+    onLabel: () => togglePop(item.id, 'label')});
+  const isOpen = kind => pop?.id === item.id && pop.kind === kind;
+  const popBtn = (kind, text, title, label) => {
+    const b = btn(text, () => togglePop(item.id, kind), {className: `crate-popbtn${isOpen(kind) ? ' open' : ''}`, title, ariaLabel: label});
+    b.dataset.pop = kind; b.setAttribute('aria-expanded', String(isOpen(kind))); return b;
+  };
+  const c = el('div', {className: `crate-cart${pairFrom === item.id ? ' pairing' : ''}${on.length ? ' on-deck' : ''}${pop?.id === item.id ? ' popped' : ''}`, draggable: true,
     ondragstart: e => { e.dataTransfer.setData(CRATE_TYPE, item.id); e.dataTransfer.effectAllowed = 'copyMove'; },
     /* your own order: a card dropped on another goes in its place */
     ondragover: e => { if (reorder && [...(e.dataTransfer?.types || [])].includes(CRATE_TYPE)) { e.preventDefault(); c.classList.add('drop'); } },
@@ -613,11 +604,9 @@ function card(item, reorder) {
       e.preventDefault();
       items = moveItem(items, from, items.findIndex(x => x.id === item.id)); save(); drawList();
     }},
-    face, editor,
-    tooNewText ? el('p', {className: 'crate-needs', textContent: tooNewText}) : null,
-    noLsdj ? el('p', {className: 'crate-needs', textContent: 'No LSDj: not a whole cartridge. Choose its LSDj.'}) : null,
-    tooBig ? el('p', {className: 'crate-needs', textContent: item.sav ? 'Too big for the FM-1 with all its kits: press Make it fit.' : 'Too big for the FM-1 with all its kits: install it from Install, leaving kits out.'}) : null,
-    songs,
+    face,
+    /* one row, always the same height: what's wrong is on the label (its badge) and in the panels; the songs, the
+       label and the rest open over the crate, never in it (Colin, 2026-12-04: the row jumped, blank space under cards) */
     el('div', {className: 'crate-acts'},
       ...decks.map(d => loadBtn(item, d, t)),
       canPair ? btn('Pair here', async () => { const before = items; items = pairItems(items, pairFrom, item.id); pairFrom = null; save(); await tidy(before); drawList(); }, {className: 'on'})
@@ -625,16 +614,76 @@ function card(item, reorder) {
         : tooBig && item.sav ? btn('Make it fit', () => void makeFit(item), {className: 'on', title: 'Keep only the kits and samples its songs play, so it loads on the FM-1'})
         : !item.sav ? btn(pairFrom === item.id ? 'Cancel' : 'Pair', () => { pairFrom = pairFrom === item.id ? null : item.id; drawList(); },
           {title: 'Pair this LSDj with songs: then press Pair here on a card with songs'}) : null,
-      item.rom ? el('details', {className: 'crate-dl'}, el('summary', {textContent: '⇩', title: 'Download this cartridge', ariaLabel: `Download ${item.name}`}),
-        el('div', {className: 'crate-dl-menu'},
-          btn(`Share (${BURRITO}, no LSDj)`, () => void shareCart(item), {title: 'One file to hand out: its songs, label, deck art and its own kits, without LSDj (whoever opens it uses their own)'}),
-          btn('With LSDj (.gb + .sav)', () => exportCart(item), {title: 'Its LSDj (.gb) and songs (.sav), the same name, in a .zip: for your own use'}))) : null,
-      btn('✕', () => { asking = {id: item.id, remove: true}; drawList(); }, {title: 'Take it out of the crate', ariaLabel: `Remove ${item.name}`})),
-    asking?.id === item.id && view === 'cards' ? askBox(item, t) : null);
+      item.sav && !t.missing ? popBtn('songs', `♪ ${t.songs.length}`, 'Its songs: load one straight onto a deck', `${item.name}: songs (${t.songs.length})`) : null,
+      popBtn('more', '⋯', 'Label and deck art, download, kits, take it out', `${item.name}: more`)),
+    asking?.id === item.id && view === 'cards' && pop?.id !== item.id ? askBox(item, t) : null);
   c.dataset.id = item.id; paintLabel(c, item.color);
   return c;
 }
-const openSongs = new Set();
+/* the panel over a card (one open at a time): its songs, its label, or the rest; a question about the card goes in it */
+let pop = null, popEl = null;
+function togglePop(id, kind) {
+  pop = pop?.id === id && pop.kind === kind ? null : {id, kind};
+  if (asking?.remove) asking = null;
+  drawList();
+}
+function closePop() { if (!pop) return; pop = null; if (asking?.remove) asking = null; drawList(); }
+function popBody(item) {
+  const t = describe(item, bytesOf), noLsdj = !item.rom && item.sav;
+  const romBytes = item.rom && bytesOf(item.rom), tooBig = !!(romBytes && !fitsNow(romBytes, item.rom));
+  const needs = [
+    t.tooNew.length ? `LSDj ${t.version} can't open ${t.tooNew.join(', ')} (saved by a newer LSDj${needsOf(t, t.tooNew) ? `: needs ${needsOf(t, t.tooNew)}` : ''})` : null,
+    noLsdj ? 'No LSDj: not a whole cartridge. Choose its LSDj.' : null,
+    tooBig ? (item.sav ? 'Too big for the FM-1 with all its kits: press Make it fit.' : 'Too big for the FM-1 with all its kits: install it from Install, leaving kits out.') : null,
+  ].filter(Boolean).map(x => el('p', {className: 'crate-needs', textContent: x}));
+  const head = el('div', {className: 'crate-pop-head'}, el('strong', {textContent: item.name}),
+    btn('✕', closePop, {className: 'crate-pop-x', title: 'Close (Esc)', ariaLabel: 'Close'}));
+  if (asking?.id === item.id) return [head, askBox(item, t)];
+  if (pop.kind === 'label') return [head, labelEditor({color: item.color, hasImage: !!item.img, name: item.name, meta: '',
+    onColor: c => { items = recolorItem(items, item.id, c); save(); drawList(); },
+    onArt: art => setArt(item, art),
+    original: () => files.get(item.img)?.src ?? null,
+    onError: m => say(`${item.name}: ${m}`, 'bad'),
+    onNoImage: async () => { const before = items; items = setImage(items, item.id, null); save(); await tidy(before); drawList(); },
+    deck: {value: item.deck, options: deckTemplates(), onChange: id => { items = setDeck(items, item.id, id); save(); drawList(); dj.artChanged?.(); }}})];
+  if (pop.kind === 'songs') return [head, ...needs,
+    t.songList.length ? el('ol', {className: 'crate-songlist mono'}, ...t.songList.map(s => songRow(item, t, s))) : el('p', {className: 'hint', textContent: 'No songs saved.'}),
+    t.free != null ? el('p', {className: 'hint', textContent: `${t.free} blocks free`}) : null];
+  return [head, ...needs,
+    el('div', {className: 'crate-pop-menu'},
+      btn('Label and deck art…', () => togglePop(item.id, 'label'), {title: 'Its colour, artwork and deck art'}),
+      item.rom ? btn(`Share (${BURRITO}, no LSDj)`, () => { closePop(); void shareCart(item); }, {title: 'One file to hand out: its songs, label, deck art and its own kits, without LSDj (whoever opens it uses their own)'}) : null,
+      item.rom ? btn('Download with LSDj (.gb + .sav)', () => { closePop(); exportCart(item); }, {title: 'Its LSDj (.gb) and songs (.sav), the same name, in a .zip: for your own use'}) : null,
+      btn('Take it out of the crate…', () => { asking = {id: item.id, remove: true}; drawList(); }, {className: 'crate-pop-remove', ariaLabel: `Remove ${item.name}`})),
+    item.rom ? el('p', {className: 'hint', textContent: t.kits.length ? `Kits: ${t.kits.join(', ')}` : 'No kits.'}) : null,
+    item.sav && !t.missing && t.free != null ? el('p', {className: 'hint', textContent: `${t.songs.length} song${t.songs.length === 1 ? '' : 's'}, ${t.free} blocks free`}) : null];
+}
+/* drawn after the cards: over the crate, above its card (below when there's more room there), inside the crate's width */
+function drawPop() {
+  if (!popEl) return;
+  const item = pop && view === 'cards' ? items.find(i => i.id === pop.id) : null;
+  const cardEl = item && [...listEl.children].find(c => c.dataset?.id === item.id);
+  if (!cardEl) { if (pop && !item) pop = null; popEl.hidden = true; popEl.replaceChildren(); return; }
+  popEl.className = `crate-popover ${pop.kind}`; paintLabel(popEl, item.color);
+  popEl.replaceChildren(...popBody(item).filter(Boolean));
+  popEl.hidden = false;
+  placePop();
+}
+function placePop() {
+  if (!popEl || popEl.hidden || !pop) return;
+  const cardEl = [...listEl.children].find(c => c.dataset?.id === pop.id);
+  if (!cardEl) return;
+  popEl.style.left = '0px'; popEl.style.top = '0px'; popEl.style.maxHeight = '';
+  /* (Perform's stage is zoomed: k, the page's pixels to the crate's) */
+  const o = popEl.getBoundingClientRect(), k = (o.width / popEl.offsetWidth) || 1, c = cardEl.getBoundingClientRect(), r = root.getBoundingClientRect();
+  const win = popEl.ownerDocument.defaultView, w = popEl.offsetWidth, gap = 6;
+  const left = Math.max((r.left - o.left) / k, Math.min((c.left + c.width / 2 - o.left) / k - w / 2, (r.right - o.left) / k - w));
+  const above = (c.top - 8) / k, below = (win.innerHeight - c.bottom - 8) / k;
+  const up = popEl.offsetHeight + gap <= above || above >= below;
+  popEl.style.maxHeight = `${Math.max(120, (up ? above : below) - gap)}px`;
+  popEl.style.left = `${left}px`;
+  popEl.style.top = `${up ? (c.top - o.top) / k - popEl.offsetHeight - gap : (c.bottom - o.top) / k + gap}px`;
+}
 /* the deck templates in this browser, for a card's label (deck-art.js) */
 const deckTemplates = () => [...files.values()].filter(f => f.kind === DECK_KIND).sort((a, b) => b.added - a.added).map(f => ({id: f.id, ...templateInfo(f)}));
 
@@ -664,6 +713,7 @@ function drawList() {
         const r = songRow(i, t, s, true); r.dataset.color = i.color; rows.push(r);
       }
     }
+    pop = null; drawPop();
     listEl.replaceChildren(rows.length ? el('ol', {className: 'crate-songview mono'}, ...rows)
       : el('p', {className: 'hint', textContent: q ? `No song matches "${query}".` : 'No songs in the crate yet.'}));
     return;
@@ -671,6 +721,7 @@ function drawList() {
   listEl.replaceChildren(...(items.length
     ? shown.length ? shown.map(i => card(i, reorder)) : [el('p', {className: 'hint', textContent: `Nothing matches "${query}".`})]
     : [el('p', {className: 'hint', textContent: 'Empty. Open an LSDj and its .sav, grab a deck, or make cartridges with "Make carts in Build": each card is a whole cartridge, an LSDj and its songs. Then drag a card onto a deck, or press Load.'})]));
+  drawPop();
 }
 function draw() { drawGrabs(); drawList(); }
 
@@ -707,11 +758,12 @@ export async function mountCrate(box) {
     prevBtn.disabled = !over || l.scrollLeft <= 1;
     nextBtn.disabled = !over || l.scrollLeft + l.clientWidth >= l.scrollWidth - 1;
   };
-  row.addEventListener('scroll', pages, {passive: true});
+  row.addEventListener('scroll', () => { pages(); placePop(); }, {passive: true});
   if (globalThis.ResizeObserver) new ResizeObserver(pages).observe(row);
   if (globalThis.MutationObserver) new MutationObserver(pages).observe(row, {childList: true, attributes: true, attributeFilter: ['class']});
   const rowEl = el('div', {className: 'crate-row'}, prevBtn, row, nextBtn);
   statusEl = el('p', {className: 'hint crate-status', role: 'status'});
+  popEl = el('div', {className: 'crate-popover', hidden: true, role: 'dialog'});
   /* a tray at the bottom of the page: the bar always there, the cards opened from it; open or not kept in this browser.
      Also Full screen (over everything; Esc or the button: back), or its own window (popout.js; closing it brings it back) */
   const toggle = btn('', () => openCrate(!root.classList.contains('open')), {className: 'crate-toggle'});
@@ -738,8 +790,14 @@ export async function mountCrate(box) {
   };
   if (!mountCrate.keys) {
     mountCrate.keys = true;
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && root?.classList.contains('full')) setFull(false); });
+    /* a click anywhere else closes the panel (after the click: what it was on still gets it) */
+    const away = e => { if (!pop || !popEl || popEl.contains(e.target) || !e.target.isConnected || e.target.closest?.('.crate-popbtn, .cf-art, dialog')) return; setTimeout(closePop); };
+    document.addEventListener('click', away, true);
+    mountCrate.away = away;
+    document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (pop) closePop(); else if (root?.classList.contains('full')) setFull(false); });
   }
+  root.addEventListener('click', e => { if (root.ownerDocument !== document) mountCrate.away?.(e); }, true);   /* (in its own window) */
+  root.ownerDocument.defaultView?.addEventListener('resize', () => placePop());
   root.replaceChildren(
     el('div', {className: 'crate-top'}, toggle, el('div', {className: 'seg crate-modes', role: 'group', ariaLabel: 'Where the crate shows'}, fullBtn, popBtn), countEl, views, search, sorter,
       btn('Open files…', () => pick.click(), {title: `An LSDj (.gb) and its songs (.sav): pick both (the same name pairs them), or a .sav alone and choose its LSDj; or a shared cartridge or deck template (${BURRITO}). Kept in this browser only`}), pick,
@@ -748,7 +806,7 @@ export async function mountCrate(box) {
         el('div', {className: 'crate-dl-menu'},
           btn(`All to share (${BURRITO} each, no LSDj)`, () => void shareAll(), {title: 'A file each to hand out, without LSDj: songs, label, deck art and their own kits'}),
           btn('All with LSDj (.gb + .sav)', exportAll, {title: 'A folder each with its .gb and .sav: for your own use'}))), grabsEl),
-    el('div', {className: 'crate-body'}, rowEl, statusEl));
+    el('div', {className: 'crate-body'}, rowEl, statusEl), popEl);
   openCrate(store.get('dj-crate-open', '0') === '1');
   await refreshFiles();
   draw();

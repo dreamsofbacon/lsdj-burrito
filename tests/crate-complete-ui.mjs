@@ -80,11 +80,12 @@ export async function runCrateCompleteUiTests() {
     /* a card downloads as NAME.gb + NAME.sav; Export cartridges: all of them */
     await until(() => card('Friday'), 'Friday drawn');
     /* (0.9.98-dev.33) ⇩ and Export cartridges: a small menu, with LSDj (.gb + .sav) or to share (.burrito, no LSDj) */
-    card('Friday').querySelector('.crate-dl > summary').click();
-    press(card('Friday'), 'With LSDj (.gb + .sav)');
+    /* (2026-12-04) in the card's ⋯ panel */
+    card('Friday').querySelector('[data-pop=more]').click();
+    press(document.querySelector('.crate-popover'), 'Download with LSDj (.gb + .sav)');
     await until(() => clicks.includes('Friday.zip'), `Friday.zip: ${clicks}`);
-    card('Friday').querySelector('.crate-dl > summary').click();
-    press(card('Friday'), 'Share (.burrito, no LSDj)');
+    card('Friday').querySelector('[data-pop=more]').click();
+    press(document.querySelector('.crate-popover'), 'Share (.burrito, no LSDj)');
     await until(() => clicks.includes('Friday.burrito'), `Friday.burrito: ${clicks}`);
     assert(/without LSDj/.test(crate.querySelector('.crate-status').textContent), `said: ${crate.querySelector('.crate-status').textContent}`);
     crate.querySelector('.crate-export > summary').click();
