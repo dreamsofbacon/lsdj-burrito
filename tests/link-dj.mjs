@@ -131,7 +131,17 @@ for (const [name, d, words, batt] of [
   const {link} = fake(() => [0, w.flatMap(le)]);
   const x = await link.hangTrail();
   assert.ok(x.watchdog); assert.deepEqual(x.scanPcs, [1, 2, 3, 4]); assert.deepEqual(x.soundPcs, [5, 6, 7, 8]);
-  assert.equal(x.marks.length, 16); assert.equal(x.marks[15].at, 20); assert.equal(x.marks[15].msAgo, 0); }
+  assert.equal(x.marks.length, 16); assert.equal(x.marks[15].at, 20); assert.equal(x.marks[15].msAgo, 0); assert.equal(x.cpu1, null, '26 words: no CPU1 part');
+  /* (0.9.98-dev.41) 30 words: the interrupts' last times against the last mark, CPU1's counts and flags */
+  const last = ring[15] & 0xFFFFFF, at = ms => (last + Math.round(ms * 2400 / 256 / 10 * 10 / 10)) & 0xFFFFFF;
+  const w2 = [...w, at(0.2), (last - 50) & 0xFFFFFF, 5000000, (0x80000000 | 1 << 17 | 3) >>> 0];
+  const {link: l3} = fake(() => [0, w2.flatMap(le)]);
+  const y = await l3.hangTrail();
+  assert.equal(y.marks.length, 16);
+  assert.deepEqual([y.cpu1.loops, y.cpu1.frames, y.cpu1.hold, y.cpu1.held, y.cpu1.pauseAsked, y.cpu1.paused], [5000000, 3, false, true, false, false]);
+  assert.ok(y.cpu1.scanMs >= 0 && y.cpu1.scanMs < 1, `scan after the mark ${y.cpu1.scanMs}`);
+  assert.ok(y.cpu1.soundMs < 0 && y.cpu1.soundMs > -1, `sound before the mark ${y.cpu1.soundMs}`);
+  const {link: l4} = fake(() => [0, [...w, 0, 0, 0, 0].flatMap(le)]); assert.equal((await l4.hangTrail()).cpu1, null, 'bit 31 clear: none'); }
 /* (0.9.98-dev.39) AUDIO_GAPS: 16 words -> counts, the longest and latest gaps (ms, PC, mark, the one before, s ago) */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const w = [10000, 2, 5, 1, 72000, 24 * 23500, 0x0200ABCD, (20 << 24 | 5) >>> 0, 24 * 3000, 4000, 24 * 12000, 0x02001234, 0, 24 * 2000, 9000, 10000];

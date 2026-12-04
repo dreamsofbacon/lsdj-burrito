@@ -459,7 +459,15 @@ async function checkRestarts() {
 function watchdogTrailText(x) {
   const h = v => `0x${(v >>> 0).toString(16).toUpperCase().padStart(8, '0')}`, name = m => TRAIL_MARKS[m] ? `${m} ${TRAIL_MARKS[m]}` : `${m}`;
   return `the main loop's last 16 marks, oldest first: ${x.marks.map(m => `${name(m.at)} (${m.msAgo} ms before the last)`).join(', ')}; ` +
-    `the scan interrupt's last PCs ${x.scanPcs.map(h).join(' ')}; the sound's ${x.soundPcs.map(h).join(' ')}`;
+    `the scan interrupt's last PCs ${x.scanPcs.map(h).join(' ')}; the sound's ${x.soundPcs.map(h).join(' ')}` + (x.cpu1 ? '; ' + watchdogCpu1Text(x.cpu1) : '');
+}
+/* 0.9.98-dev.41: when each interrupt last ran against the last mark, and whether CPU1 (LSDj) went on after CPU0 stopped */
+function watchdogCpu1Text(c) {
+  const t = ms => ms >= 0 ? `${ms} ms after the last mark` : `${-ms} ms before the last mark`;
+  const flags = [c.hold && 'the rescue was holding it', c.held && 'held', c.pauseAsked && 'a pause asked', c.paused && 'paused'].filter(Boolean);
+  return `the scan interrupt last ran ${t(c.scanMs)}, the sound interrupt ${t(c.soundMs)}; after the scan's last, CPU1 ` +
+    (c.loops > 1000 ? `went on (${c.loops} loops, ${c.frames} frames): only CPU0 stopped` : `stopped too (${c.loops} loops, ${c.frames} frames)`) +
+    (flags.length ? ` (${flags.join(', ')})` : '');
 }
 /* 0.9.98-dev.36: a hang's main-loop trail (link.js hangTrailFrom): which part of a pass CPU0 was going round */
 function hangTrailText(x) {

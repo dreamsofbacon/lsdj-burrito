@@ -466,8 +466,9 @@ export class Link {
   async hangTrail() {
     const r = await this.req(OP.HANG_TRAIL, [], {timeout: 600, retries: 1, allow: [0, 1]});
     if (r.status) return null;
-    if (r.data.length !== 4 * 26) throw new LinkError('Invalid hang trail from the FM-1.');
-    return hangTrailFrom(Array.from({length: 26}, (_, i) => rd32(r.data, 4 * i)));
+    const n = r.data.length / 4;   /* (26 words; 30 from dev.41) */
+    if (n !== 26 && n !== 30) throw new LinkError('Invalid hang trail from the FM-1.');
+    return hangTrailFrom(Array.from({length: n}, (_, i) => rd32(r.data, 4 * i)));
   }
   /* 0.9.98-dev.39, AUDIO_GAPS: the sound's gaps since power-on (audioGapsFrom); null: older firmware */
   async audioGaps() {
@@ -633,10 +634,16 @@ export function audioGapsFrom(w) {
 export function hangTrailFrom(w) {
   /* (0.9.98-dev.38) after a watchdog reset (count 0xFFFFFFFF): the interrupts' last PCs and the last 16 marks from
      before it, each mark's time before the newest mark -> {watchdog: true, build, scanPcs, soundPcs, marks} */
+  /* (0.9.98-dev.41, words 26-29) cpu1: {scanMs, soundMs (each interrupt's last entry, ms after the last mark; negative:
+     before it), loops (CPU1's loops since the scan's last: thousands mean CPU1 went on after CPU0 stopped), frames,
+     hold, held, pauseAsked, paused} or null (older firmware) */
   if (w[0] === 0xFFFFFFFF) {
     const ring = w.slice(10, 26), last = ring[15] & 0xFFFFFF;
+    const after = v => { const d = ((v & 0xFFFFFF) - last) & 0xFFFFFF; return Math.round((d >= 0x800000 ? d - 0x1000000 : d) * 256 / 2400) / 10; };
+    const c = w.length >= 30 && w[29] >>> 31 ? {scanMs: after(w[26]), soundMs: after(w[27]), loops: w[28] >>> 0, frames: w[29] & 0xFFFF,
+      hold: !!(w[29] >>> 16 & 1), held: !!(w[29] >>> 17 & 1), pauseAsked: !!(w[29] >>> 18 & 1), paused: !!(w[29] >>> 19 & 1)} : null;
     return {watchdog: true, build: w[1], scanPcs: w.slice(2, 6), soundPcs: w.slice(6, 10),
-      marks: ring.map(v => ({at: v >>> 24, msAgo: Math.round(((last - (v & 0xFFFFFF)) & 0xFFFFFF) * 256 / 2400) / 10}))};
+      marks: ring.map(v => ({at: v >>> 24, msAgo: Math.round(((last - (v & 0xFFFFFF)) & 0xFFFFFF) * 256 / 2400) / 10})), cpu1: c};
   }
   const now = w[7], ms = t => ((now - t) >>> 0) / 24000;
   const made = Math.min(w[9], 16), nowHi = now >>> 8 & 0xFFFFFF;
