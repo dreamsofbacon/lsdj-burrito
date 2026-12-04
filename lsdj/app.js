@@ -371,7 +371,21 @@ const cpu1FaultText = f => `CPU1's last fault${f.count > 1 ? ` (${f.count >= 15 
 async function cpu1FaultLog(d) {
   const l = djLinkFor(portKey(d)); if (!l) return;
   const r = await l.restartInfo().catch(() => null);
-  if (r?.cpu1Fault) logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): ${cpu1FaultText(r.cpu1Fault)}.`);
+  if (r?.cpu1Fault) { logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): ${cpu1FaultText(r.cpu1Fault)}.`); await cpu1FaultDetail(d, l); }
+}
+/* 0.9.98-dev.42: CPU1's last fault in full (link.js cpu1FaultFrom): its registers, and the words at its stack pointer
+   read twice, by the core in its fault handler and by CPU0 after; once a fault (its count), in the Log */
+const c1fSaid = new Map();
+async function cpu1FaultDetail(d, l) {
+  if (!l?.cpu1FaultFull) return;
+  let f = null; try { f = await l.cpu1FaultFull(); } catch { f = null; }
+  if (!f) return;
+  const k = `${portKey(d)}:${f.count}:${f.pc}:${f.sp}`; if (c1fSaid.get(portKey(d)) === k) return; c1fSaid.set(portKey(d), k);
+  const words = a => a.map(hex8).join(' ');
+  logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): CPU1's last fault in full (taken by CPU${f.core}): PC ${hex8(f.pc)}; `
+    + `registers ${f.r.map((v, i) => `r${i} ${hex8(v)}`).join(', ')}; sp ${hex8(f.sp)} (usp ${hex8(f.usp)}, ssp ${hex8(f.ssp)}); `
+    + `at sp: ${words(f.atSp)} as read in the fault, ${words(f.atSpCpu0)} as CPU0 read them after`
+    + `${f.misread ? ' (they differ: the core misread its own RAM)' : ' (the same)'}.`);
 }
 /* 0.9.98-dev.39: the sound's gaps (link.js audioGapsFrom), asked every 5 s while a deck shows the FM-1: each time
    blocks were lost (the AUDIO rate on the CPU meter falls under 44,117) or the emulator ran dry, once in the Log, with
@@ -424,7 +438,7 @@ async function checkRestarts() {
         : `a crash at ${h(lk.pc)} (vector ${lk.vec}, return ${h(lk.rets)})`;
       logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): its last unplanned restart, kept from before: ${where}, after ${Math.round(lk.uptimeMs / 1000)} s running; reset cause 0x${lk.p3.toString(16).padStart(2, '0')}; build ${lk.build}.`);
     }
-    if (r?.cpu1Fault) logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): ${cpu1FaultText(r.cpu1Fault)} (since power-on).`);   /* (dev.33) */
+    if (r?.cpu1Fault) { logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): ${cpu1FaultText(r.cpu1Fault)} (since power-on).`); await cpu1FaultDetail(d, l); }   /* (dev.33; dev.42 in full) */
     const cause = resetCause(r);
     if (!cause) continue;
     const who = `FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware})`;

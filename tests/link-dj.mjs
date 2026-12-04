@@ -142,6 +142,17 @@ for (const [name, d, words, batt] of [
   assert.ok(y.cpu1.scanMs >= 0 && y.cpu1.scanMs < 1, `scan after the mark ${y.cpu1.scanMs}`);
   assert.ok(y.cpu1.soundMs < 0 && y.cpu1.soundMs > -1, `sound before the mark ${y.cpu1.soundMs}`);
   const {link: l4} = fake(() => [0, [...w, 0, 0, 0, 0].flatMap(le)]); assert.equal((await l4.hangTrail()).cpu1, null, 'bit 31 clear: none'); }
+/* (0.9.98-dev.42) CPU1_FAULT: 31 words -> registers, sp, the words at sp from both reads, misread when they differ */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const r = Array.from({length: 16}, (_, i) => 0x01C00000 + i);
+  const w = [77, 1, 1, 0x01C035DA, 0x01C034C0, 1, ...r, 0x01C73000, 0x01C73100, 0x01C73200, 0x01C130A2, 2, 3, 0x01C130A0, 2, 3];
+  const {link} = fake(() => [0, w.flatMap(le)]);
+  const x = await link.cpu1FaultFull();
+  assert.deepEqual([x.build, x.count, x.core, x.pc, x.rets, x.emu], [77, 1, 1, 0x01C035DA, 0x01C034C0, 1]);
+  assert.deepEqual(x.r, r); assert.deepEqual([x.usp, x.ssp, x.sp], [0x01C73000, 0x01C73100, 0x01C73200]);
+  assert.deepEqual(x.atSp, [0x01C130A2, 2, 3]); assert.deepEqual(x.atSpCpu0, [0x01C130A0, 2, 3]); assert.equal(x.misread, true);
+  const {link: l2} = fake(() => [0, [...w.slice(0, 28), 0x01C130A2, 2, 3].flatMap(le)]); assert.equal((await l2.cpu1FaultFull()).misread, false);
+  const {link: l3} = fake(() => [1, []]); assert.equal(await l3.cpu1FaultFull(), null, 'none / older firmware'); }
 /* (0.9.98-dev.39) AUDIO_GAPS: 16 words -> counts, the longest and latest gaps (ms, PC, mark, the one before, s ago) */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const w = [10000, 2, 5, 1, 72000, 24 * 23500, 0x0200ABCD, (20 << 24 | 5) >>> 0, 24 * 3000, 4000, 24 * 12000, 0x02001234, 0, 24 * 2000, 9000, 10000];

@@ -8,7 +8,7 @@ import {logEvent} from './conn-log.js';
 
 export const OP = {INFO: 0x01, READ: 0x02, BEGIN: 0x03, CHUNK: 0x04, COMMIT: 0x05, ABORT: 0x06,
   SETTINGS_GET: 0x10, SETTINGS_SET: 0x11, FX_GET: 0x12, FX_SET: 0x13, THEME_GET: 0x14, THEME_SET: 0x15,
-  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, HANG_TRAIL: 0x1C, AUDIO_GAPS: 0x1D, LIVE: 0x20,
+  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, HANG_TRAIL: 0x1C, AUDIO_GAPS: 0x1D, CPU1_FAULT: 0x1E, LIVE: 0x20,
   CART_INFO: 0x22, CART_READ: 0x23, MUTE_SET: 0x24, SCREEN_INFO: 0x25, SCREEN_ROW: 0x26,
   SCREEN_SYNC: 0x27, SCREEN_PIXELS: 0x28, SCREEN_FRAME: 0x29, REVERB_GET: 0x2A, REVERB_SET: 0x2B, PAD_SET: 0x2C,
   REVERB_SENDS_GET: 0x2D, REVERB_SENDS_SET: 0x2E, VOLUME_SET: 0x2F, SEQ_SET: 0x30, SONG_ROWS: 0x31, SYNC_SET: 0x32,
@@ -471,6 +471,13 @@ export class Link {
     return hangTrailFrom(Array.from({length: n}, (_, i) => rd32(r.data, 4 * i)));
   }
   /* 0.9.98-dev.39, AUDIO_GAPS: the sound's gaps since power-on (audioGapsFrom); null: older firmware */
+  /* 0.9.98-dev.42, CPU1_FAULT: CPU1's last fault in full (cpu1FaultFullFrom); null: none kept, or older firmware */
+  async cpu1FaultFull() {
+    const r = await this.req(OP.CPU1_FAULT, [], {timeout: 600, retries: 1, allow: [0, 1]});
+    if (r.status) return null;
+    if (r.data.length !== 4 * 31) throw new LinkError('Invalid CPU1 fault from the FM-1.');
+    return cpu1FaultFullFrom(Array.from({length: 31}, (_, i) => rd32(r.data, 4 * i)));
+  }
   async audioGaps() {
     const r = await this.req(OP.AUDIO_GAPS, [], {timeout: 600, retries: 1, allow: [0, 1]});
     if (r.status) return null;
@@ -626,6 +633,15 @@ export const TRAIL_MARKS = {1: 'top of a pass', 2: 'watchdog fed', 3: 'USB and d
    emulator's ring had less than a block), isrMaxUs (the longest sound interrupt), longest, latest: {ms (from the
    interrupt before), pc (where CPU0 was), mark (the main loop's last, TRAIL_MARKS; 0 none), beforeUs (how long the
    interrupt before took), agoS} or null} */
+/* 0.9.98-dev.42, CPU1's last fault in full (firmware board.c c1f_keep, 31 words) -> {build, count, core (that took it),
+   pc, rets, emu, r (r0-r15), usp, ssp, sp, atSp (3 words at sp as the faulting core read them in the handler),
+   atSpCpu0 (the same 3 as CPU0 read them after), misread (the two reads differ: the faulting core read its RAM wrong)} */
+export function cpu1FaultFullFrom(w) {
+  const u = v => v >>> 0, atSp = w.slice(25, 28).map(u), atSpCpu0 = w.slice(28, 31).map(u);
+  return {build: u(w[0]), count: u(w[1]), core: u(w[2]), pc: u(w[3]), rets: u(w[4]), emu: u(w[5]),
+    r: w.slice(6, 22).map(u), usp: u(w[22]), ssp: u(w[23]), sp: u(w[24]), atSp, atSpCpu0,
+    misread: atSp.some((v, i) => v !== atSpCpu0[i])};
+}
 export function audioGapsFrom(w) {
   const gap = i => w[i] ? {ms: Math.round(w[i] / 2400) / 10, pc: w[i + 1] >>> 0, mark: w[i + 2] >>> 24, beforeUs: Math.round(w[i + 3] / 24),
     agoS: Math.round(((w[15] - w[i + 4]) >>> 0) / 100) / 10} : null;
