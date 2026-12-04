@@ -695,6 +695,22 @@ export async function mountCrate(box) {
     const l = e.currentTarget;
     if (l.scrollWidth > l.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { l.scrollLeft += e.deltaY; e.preventDefault(); }
   }});
+  /* ‹ › at the row's ends: a page of cards at a press (Colin, 2026-12-04: no scroll bar, loading carts was awkward);
+     only while the cards don't all fit, each off at its end */
+  const row = listEl;   /* (this crate's: listEl is the latest one mounted) */
+  const page = dir => row.scrollBy({left: dir * Math.max(120, row.clientWidth * 0.85), behavior: 'smooth'});
+  const prevBtn = btn('‹', () => page(-1), {className: 'crate-page prev', title: 'The cards before these', ariaLabel: 'The cards before these'});
+  const nextBtn = btn('›', () => page(1), {className: 'crate-page next', title: 'More cards', ariaLabel: 'More cards'});
+  const pages = () => {
+    const l = row, over = l.scrollWidth > l.clientWidth + 1 && !l.classList.contains('songs');
+    rowEl.classList.toggle('paged', over);
+    prevBtn.disabled = !over || l.scrollLeft <= 1;
+    nextBtn.disabled = !over || l.scrollLeft + l.clientWidth >= l.scrollWidth - 1;
+  };
+  row.addEventListener('scroll', pages, {passive: true});
+  if (globalThis.ResizeObserver) new ResizeObserver(pages).observe(row);
+  if (globalThis.MutationObserver) new MutationObserver(pages).observe(row, {childList: true, attributes: true, attributeFilter: ['class']});
+  const rowEl = el('div', {className: 'crate-row'}, prevBtn, row, nextBtn);
   statusEl = el('p', {className: 'hint crate-status', role: 'status'});
   /* a tray at the bottom of the page: the bar always there, the cards opened from it; open or not kept in this browser.
      Also Full screen (over everything; Esc or the button: back), or its own window (popout.js; closing it brings it back) */
@@ -732,7 +748,7 @@ export async function mountCrate(box) {
         el('div', {className: 'crate-dl-menu'},
           btn(`All to share (${BURRITO} each, no LSDj)`, () => void shareAll(), {title: 'A file each to hand out, without LSDj: songs, label, deck art and their own kits'}),
           btn('All with LSDj (.gb + .sav)', exportAll, {title: 'A folder each with its .gb and .sav: for your own use'}))), grabsEl),
-    el('div', {className: 'crate-body'}, listEl, statusEl));
+    el('div', {className: 'crate-body'}, rowEl, statusEl));
   openCrate(store.get('dj-crate-open', '0') === '1');
   await refreshFiles();
   draw();

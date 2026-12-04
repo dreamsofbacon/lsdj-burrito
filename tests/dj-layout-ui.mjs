@@ -6,7 +6,7 @@
 const $ = s => document.querySelector(s);
 const assert = (v, m) => { if (!v) throw Error(m); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function until(f, m, ms = 8000) { for (const end = Date.now() + ms; Date.now() < end;) { const v = f(); if (v) return v; await sleep(50); } throw Error(m); }
+async function until(f, m, ms = 8000) { for (const end = Date.now() + ms; Date.now() < end;) { const v = f(); if (v) return v; await sleep(50); } throw Error(typeof m === "function" ? m() : m); }
 
 export async function runDjLayoutTests() {
   assert(innerWidth >= 961, `a wide window: ${innerWidth}`);
@@ -45,6 +45,23 @@ export async function runDjLayoutTests() {
   assert(crate.classList.contains('open') && compact(), 'open: the compact row, no jog');
   assert(size() === '320×288', `crate open: the screen still ${size()}`);
   noScroll('crate open');
+  /* never a scroll bar on the open crate either (Colin, 2026-12-04: loading carts was awkward): as tall as its cards,
+     more cards than fit: ‹ › page through them (each off at its end) */
+  { const {addToCrate} = await import('../lsdj/crate-ui.js'), {lsdj} = await import('./lsdj-fixtures.mjs');
+    for (let i = 0; i < 14; i++) await addToCrate({name: `CART ${i}`, rom: lsdj(`9.3.${i}`, []), color: 'blue'});
+    const list = $('.dj-crate .crate-list'), body = $('.dj-crate .crate-body'), [prev, next] = [...document.querySelectorAll('.dj-crate .crate-page')];
+    await until(() => list.querySelectorAll('.crate-cart').length >= 14 && list.scrollWidth > list.clientWidth && shown('.dj-crate .crate-page.next'), 'more cards than fit: the ‹ › shown');
+    const bs = getComputedStyle(body), ls = getComputedStyle(list);
+    assert(body.scrollHeight <= body.clientHeight + 1 && !/auto|scroll/.test(bs.overflowY), `the crate's cards: no scroll bar (${body.scrollHeight} > ${body.clientHeight}, overflow-y ${bs.overflowY})`);
+    assert(list.scrollHeight <= list.clientHeight + 1 && ['none'].includes(ls.scrollbarWidth), `the row: no scroll bar (${list.scrollHeight} > ${list.clientHeight}, scrollbar-width ${ls.scrollbarWidth})`);
+    assert(prev.disabled && !next.disabled, 'at the start: ‹ off, › on');
+    next.click();
+    await until(() => list.scrollLeft >= Math.min(list.clientWidth * 0.5, list.scrollWidth - list.clientWidth - 2) && !prev.disabled, () => `›: a page on (or to the end): ${list.scrollLeft}`);
+    for (let i = 0; i < 10 && !next.disabled; i++) { next.click(); await sleep(400); }
+    assert(next.disabled && list.scrollLeft + list.clientWidth >= list.scrollWidth - 2, 'at the end: › off');
+    prev.click(); await until(() => !next.disabled, '‹: back a page');
+    noScroll('a full crate open');
+    try { localStorage.removeItem('dj-crate'); } catch {} }
   $('.crate-toggle').click(); await sleep(100);
   assert(jog(), 'closed: the jog wheel back');
   $('.crate-toggle').click(); await sleep(100);
@@ -73,5 +90,5 @@ export async function runDjLayoutTests() {
   deckA.style.maxHeight = was; await sleep(150);
   assert(!deckA.classList.contains('compact') && jog(), 'tall again: the jog back');
   try { localStorage.removeItem('dj-crate-open'); } catch {}
-  return 'PASS DJ crate (wide): no deck ever scrolls (closed, open, full screen, popped out, a short deck: the compact row); the screen a fixed 320×288 (crate open or closed); at the bottom after the decks, closed by default; open: the compact row, closed: the jog; Full screen and its own window keep the jog; Esc and back';
+  return 'PASS DJ crate (wide): no deck ever scrolls (closed, open, full screen, popped out, a short deck: the compact row); the open crate never scrolls (14 cards: ‹ › page through them); the screen a fixed 320×288 (crate open or closed); at the bottom after the decks, closed by default; open: the compact row, closed: the jog; Full screen and its own window keep the jog; Esc and back';
 }
