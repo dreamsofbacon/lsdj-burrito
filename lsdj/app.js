@@ -424,15 +424,24 @@ async function noteClocks(d) {
   s.busy = true;
   let c = null; const t0 = performance.now();
   try { c = await l.clocks(); } catch { c = null; }
-  const t = (t0 + performance.now()) / 2; s.busy = false;
+  const t1 = performance.now(), t = (t0 + t1) / 2; s.busy = false;
+  if (c) c.rtt = t1 - t0;   /* (dev.45: ppm only from quick answers) */
   if (!c) { s.logged = t; s.a = null; return; }   /* (older firmware, or no answer: ask again later) */
   if (!s.a || t - s.at > 170000 || c.c1Frames < s.a.c1Frames) { s.a = c; s.at = t; return; }
   const r = clockRate(s.a, c, t - s.at); s.a = null; s.logged = t;
   if (!r) return;
-  const f1 = v => v.toFixed(1), x = c.regs;
-  logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) speed over ${Math.round(r.secs)} s: LSDj ran at ${r.gbPct.toFixed(2)}% of a Game Boy's speed `
+  const f1 = v => v.toFixed(1), x = c.regs, mhz = k => `${Math.round(k / 1000)} MHz`;
+  /* (dev.45) the CPU as the factory set it (decoded, and by the RAM loop), catching up, the screen rate as fitted */
+  const cpu = c.cpu ? `CPU ${mhz(c.cpu.sysKhz)} (${c.cpu.src >= 5 && c.cpu.src < 8 ? 'PLL2' : c.cpu.src < 5 ? 'main PLL' : `source ${c.cpu.src}`}; `
+    + `the RAM loop says ${Math.round(c.cpu.loopMhz)} MHz), bus ${mhz(c.cpu.hsbKhz)}; ` : '';
+  const ms = n => Math.round(n / 44.1176);
+  const cu = c.catchUp ? `; since CPU1 started: ran dry ${ms(c.catchUp.dry)} ms, caught up ${ms(c.catchUp.repaid)} ms, let go ${ms(c.catchUp.forgiven)} ms `
+    + `(on MIDI clock, over half a second, or a pause)` : '';
+  const pic = c.pic ? `; the screen every ${c.pic.every} frame(s)${c.pic.every !== c.pic.user ? ` (CPU1 busy: fitted from SCREEN RATE's ${c.pic.user})` : ''}`
+    + `${c.pic.drawnTicks ? `, a drawn frame ${(c.pic.drawnTicks / 24000).toFixed(2)} ms` : ''}` : '';
+  logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) speed over ${Math.round(r.secs)} s: ${cpu}LSDj ran at ${r.gbPct.toFixed(2)}% of a Game Boy's speed `
     + `(${r.fps.toFixed(2)} frames a second of ${GB_FPS.toFixed(2)}); CPU1 busy ${f1(r.busyPct)}% (a frame ${r.frameMs.toFixed(2)} ms on average, the longest ${r.maxMs.toFixed(2)} ms, of 16.74); `
-    + `the sound ${Math.round(r.rateHz)} Hz (44,118 normal), ran dry ${r.underruns} time(s); its clock ${r.ppm >= 0 ? '+' : ''}${Math.round(r.ppm)} ppm against this computer's; `
+    + `the sound ${Math.round(r.rateHz)} Hz (44,118 normal), ran dry ${r.underruns} time(s); its clock ${r.ppm === null ? 'not compared (a reading was slow)' : `${r.ppm >= 0 ? '+' : ''}${Math.round(r.ppm)} ppm against this computer's`}${cu}${pic}; `
     + `the speed test exact (24 MHz ticks, last / quickest): RAM loop ${c.spin.last} / ${c.spin.min}, screen reads ${c.sram.last} / ${c.sram.min}, flash reads ${c.flash.last} / ${c.flash.min}; `
     + `clock registers PWR_CON ${hex8(x.pwr)}, SYS_DIV ${hex8(x.sysDiv)}, CLK_CON0-3 ${[x.clk0, x.clk1, x.clk2, x.clk3].map(hex8).join(' ')}, `
     + `PLL_CON0/1 ${hex8(x.pll0)} ${hex8(x.pll1)}, PLL2_CON0/1 ${hex8(x.pll2a)} ${hex8(x.pll2b)}, SFC_CON ${hex8(x.sfc)}.`);

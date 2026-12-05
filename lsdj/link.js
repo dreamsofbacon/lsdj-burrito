@@ -482,8 +482,9 @@ export class Link {
   async clocks() {
     const r = await this.req(OP.CLOCKS, [], {timeout: 600, retries: 1, allow: [0, 1]});
     if (r.status) return null;
-    if (r.data.length !== 4 * 25) throw new LinkError('Invalid clocks from the FM-1.');
-    return clocksFrom(Array.from({length: 25}, (_, i) => rd32(r.data, 4 * i)));
+    const n = r.data.length / 4;   /* (25 words from dev.44, 32 from dev.45) */
+    if (r.data.length % 4 || n < 25) throw new LinkError('Invalid clocks from the FM-1.');
+    return clocksFrom(Array.from({length: n}, (_, i) => rd32(r.data, 4 * i)));
   }
   async audioGaps() {
     const r = await this.req(OP.AUDIO_GAPS, [], {timeout: 600, retries: 1, allow: [0, 1]});
@@ -657,18 +658,27 @@ export function clocksFrom(w) {
   return {build: u(w[0]), spin: {last: u(w[1]), min: u(w[2])}, sram: {last: u(w[3]), min: u(w[4])}, flash: {last: u(w[5]), min: u(w[6])},
     c1Frames: u(w[7]), c1Busy: u(w[8]), c1MaxTicks: u(w[9]), t4: u(w[10]), fm1Ms: u(w[11]), blocks: u(w[12]), underruns: u(w[13]),
     regs: {pwr: u(w[14]), sysDiv: u(w[15]), clk0: u(w[16]), clk1: u(w[17]), clk2: u(w[18]), clk3: u(w[19]),
-      pll0: u(w[20]), pll1: u(w[21]), pll2a: u(w[22]), pll2b: u(w[23]), sfc: u(w[24])}};
+      pll0: u(w[20]), pll1: u(w[21]), pll2a: u(w[22]), pll2b: u(w[23]), sfc: u(w[24])},
+    /* (dev.45) the clocks decoded; the RAM loop's own reading of the CPU (2048 turns of 6 cycles); catching up; the
+       screen rate as fitted (SCREEN RATE the floor) and the drawn frames' cost. null from older firmware. */
+    cpu: w.length >= 32 ? {sysKhz: u(w[25]), hsbKhz: u(w[26]), loopMhz: w[2] ? 2048 * 6 * 24 / u(w[2]) : 0, src: u(w[18]) & 15} : null,
+    catchUp: w.length >= 32 ? {dry: u(w[27]), repaid: u(w[28]), forgiven: u(w[29])} : null,
+    pic: w.length >= 32 ? {every: w[30] & 255, user: w[30] >>> 8 & 255, adapt: w[30] >>> 16 & 255, drawnTicks: u(w[31])} : null};
 }
 /* Two CLOCKS readings hostMs apart (this computer's clock; under 170 s, as TIMER4 wraps in 179) -> {secs, ppm (the
    FM-1's crystal against this computer), fps (LSDj's frames a second), gbPct (of a Game Boy's 59.73), busyPct (CPU1
-   emulating), frameMs (a frame on average), maxMs, rateHz (the sound), underruns}; null if they don't fit together */
+   emulating), frameMs (a frame on average), maxMs, rateHz (the sound), underruns}; null if they don't fit together.
+   (dev.45) Rates are over the FM-1's own crystal (TIMER4), which its sound runs on too: a reading the link held up
+   (rtt, ms) no longer skews them (dev.44 logged 101.49% and +14,807 ppm so). ppm is null unless both readings
+   answered within 100 ms. */
 export const GB_FPS = 4194304 / 70224;
 export function clockRate(a, b, hostMs) {
   if (!a || !b || !(hostMs >= 5000 && hostMs < 170000)) return null;
-  const s = hostMs / 1000, dt4 = (b.t4 - a.t4) >>> 0, df = (b.c1Frames - a.c1Frames) >>> 0, db = (b.c1Busy - a.c1Busy) >>> 0;
+  const dt4 = (b.t4 - a.t4) >>> 0, df = (b.c1Frames - a.c1Frames) >>> 0, db = (b.c1Busy - a.c1Busy) >>> 0;
   if (!dt4 || b.blocks < a.blocks) return null;
+  const s = dt4 / 24e6, quick = !(a.rtt > 100) && !(b.rtt > 100);
   const fps = df / s;
-  return {secs: s, ppm: (dt4 / 24e6 / s - 1) * 1e6, fps, gbPct: fps / GB_FPS * 100, busyPct: db / dt4 * 100,
+  return {secs: s, ppm: quick ? (dt4 / 24e6 / (hostMs / 1000) - 1) * 1e6 : null, fps, gbPct: fps / GB_FPS * 100, busyPct: db / dt4 * 100,
     frameMs: df ? db / df / 24000 : 0, maxMs: b.c1MaxTicks / 24000, rateHz: (b.blocks - a.blocks) * 256 / s, underruns: b.underruns - a.underruns};
 }
 export function audioGapsFrom(w) {

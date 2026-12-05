@@ -150,14 +150,26 @@ for (const [name, d, words, batt] of [
   const a = await link.clocks();
   assert.deepEqual([a.build, a.spin.last, a.spin.min, a.sram.min, a.flash.last, a.c1Frames, a.c1MaxTicks, a.t4, a.blocks, a.underruns], [99, 812, 790, 48, 900, 1000, 300000, 0xFFFFFF00, 500, 3]);
   assert.equal(a.regs.sysDiv, 0x11); assert.equal(a.regs.pll0, 0x16); assert.equal(a.regs.sfc, 0x1A);
-  /* 60 s later, a crystal 100 ppm fast, LSDj at 99% of a Game Boy, CPU1 busy half the time, the sound at 44,118 Hz */
-  const dt4 = Math.round(60 * 24e6 * (1 + 100e-6)), df = Math.round(60 * GB_FPS * 0.99), b = {...a, c1Frames: 1000 + df, c1Busy: 2400000 + dt4 / 2,
-    t4: (0xFFFFFF00 + dt4) >>> 0, blocks: 500 + Math.round(60 * 44117.647 / 256), underruns: 10};
+  /* 60 s later, a crystal 100 ppm fast, LSDj at 99% of a Game Boy, CPU1 busy half the time, the sound at 44,118 Hz
+     (dev.45: rates over the FM-1's own crystal, which its sound runs on) */
+  const fs = 60 * (1 + 100e-6), dt4 = Math.round(fs * 24e6), df = Math.round(fs * GB_FPS * 0.99), b = {...a, c1Frames: 1000 + df, c1Busy: 2400000 + dt4 / 2,
+    t4: (0xFFFFFF00 + dt4) >>> 0, blocks: 500 + Math.round(fs * 44117.647 / 256), underruns: 10};
   const r = clockRate(a, b, 60000);
   assert.ok(Math.abs(r.ppm - 100) < 1, `ppm ${r.ppm}`); assert.ok(Math.abs(r.gbPct - 99) < 0.05, `gb ${r.gbPct}`);
   assert.ok(Math.abs(r.busyPct - 50) < 0.01); assert.ok(Math.abs(r.rateHz - 44117.6) < 5); assert.equal(r.underruns, 7);
+  /* (dev.45) a reading the link held up: the rates still right, ppm not compared */
+  const late = clockRate(a, b, 60900); assert.ok(Math.abs(late.gbPct - 99) < 0.05 && Math.abs(late.rateHz - 44117.6) < 5);
+  const slow = clockRate({...a, rtt: 400}, b, 60900); assert.equal(slow.ppm, null, 'a slow answer: no ppm'); assert.ok(Math.abs(slow.gbPct - 99) < 0.05);
+  assert.equal(a.cpu, null, '25 words: no dev.45 fields');
   assert.equal(clockRate(a, b, 200000), null, 'TIMER4 wraps in 179 s'); assert.equal(clockRate(a, {...b, blocks: 1}, 60000), null, 'restarted');
-  const {link: l2} = fake(() => [1, []]); assert.equal(await l2.clocks(), null, 'older firmware'); }
+  const {link: l2} = fake(() => [1, []]); assert.equal(await l2.clocks(), null, 'older firmware');
+  /* (dev.45) 32 words: the teal's 320 MHz (main PLL tap, CLK_CON2 2; RAM loop 922), catching up, the screen fitted */
+  const w33 = [...w(1000, 2400000, 5, 500, 3)]; w33[2] = 922; w33[18] = 2;
+  w33.push(320000, 160000, 2000, 1470, 30720, 8 | 6 << 8 | 2 << 16, 24000);
+  const {link: l3} = fake(() => [0, w33.flatMap(le)]); const c = await l3.clocks();
+  assert.deepEqual([c.cpu.sysKhz, c.cpu.hsbKhz, c.cpu.src, Math.round(c.cpu.loopMhz)], [320000, 160000, 2, 320]);
+  assert.deepEqual(c.catchUp, {dry: 2000, repaid: 1470, forgiven: 30720});
+  assert.deepEqual([c.pic.every, c.pic.user, c.pic.adapt, c.pic.drawnTicks], [8, 6, 2, 24000]); }
 /* (0.9.98-dev.42) CPU1_FAULT: 31 words -> registers, sp, the words at sp from both reads, misread when they differ */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const r = Array.from({length: 16}, (_, i) => 0x01C00000 + i);
