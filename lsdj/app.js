@@ -2,7 +2,7 @@
 // The page: connect to the FM-1's running LSDJ Burrito firmware (lsdj/link.js)
 // for live effects, songs, colours and settings. Never writes firmware.
 import {startGamepad, loadMaps, mapFor, saveMap, loadPick, savePick, assign, takenFrom, isDefaultMap, defaultMapFor, inputName, GB_ORDER, SLOTS} from './gamepad.js';
-import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS} from './link.js';
+import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS, clockRate, GB_FPS} from './link.js';
 import {confirmSaveImport} from './save-file.js';
 import {mountSongsUi, setSongsHooks, drawSongsDevices, songsState} from './songs-ui.js';
 import {showDeviceTheme, setMatching, matching} from './page-theme.js';
@@ -411,8 +411,34 @@ async function noteGaps(d) {
   logEvent(`${who}: ${what}. Since power-on: ${g.gaps} late, ${g.lost} blocks lost, ${g.underruns} ran dry; the longest sound interrupt ${g.isrMaxUs} µs`
     + `${g.longest ? `; the longest gap came ${gapText(g.longest)}` : ''}.`);
 }
+/* 0.9.98-dev.44: how fast this FM-1 really runs (link.js clocksFrom / clockRate): two CLOCKS readings a minute apart,
+   then one Log line (again every 30 minutes): LSDj's real speed against a Game Boy's, CPU1's headroom, the sound rate,
+   its clock against this computer's, the speed test exact, and the clock registers the factory set */
+const clkState = new Map(), CLK_WINDOW_MS = 60000, CLK_EVERY_MS = 30 * 60000;
+async function noteClocks(d) {
+  if (!d) return;
+  const k = portKey(d), s = clkState.get(k) || {}, now = performance.now();
+  clkState.set(k, s);
+  if (s.busy || (s.logged && now - s.logged < CLK_EVERY_MS) || (s.a && now - s.at < CLK_WINDOW_MS)) return;
+  const l = djLinkFor(k); if (!l?.clocks) return;
+  s.busy = true;
+  let c = null; const t0 = performance.now();
+  try { c = await l.clocks(); } catch { c = null; }
+  const t = (t0 + performance.now()) / 2; s.busy = false;
+  if (!c) { s.logged = t; s.a = null; return; }   /* (older firmware, or no answer: ask again later) */
+  if (!s.a || t - s.at > 170000 || c.c1Frames < s.a.c1Frames) { s.a = c; s.at = t; return; }
+  const r = clockRate(s.a, c, t - s.at); s.a = null; s.logged = t;
+  if (!r) return;
+  const f1 = v => v.toFixed(1), x = c.regs;
+  logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) speed over ${Math.round(r.secs)} s: LSDj ran at ${r.gbPct.toFixed(2)}% of a Game Boy's speed `
+    + `(${r.fps.toFixed(2)} frames a second of ${GB_FPS.toFixed(2)}); CPU1 busy ${f1(r.busyPct)}% (a frame ${r.frameMs.toFixed(2)} ms on average, the longest ${r.maxMs.toFixed(2)} ms, of 16.74); `
+    + `the sound ${Math.round(r.rateHz)} Hz (44,118 normal), ran dry ${r.underruns} time(s); its clock ${r.ppm >= 0 ? '+' : ''}${Math.round(r.ppm)} ppm against this computer's; `
+    + `the speed test exact (24 MHz ticks, last / quickest): RAM loop ${c.spin.last} / ${c.spin.min}, screen reads ${c.sram.last} / ${c.sram.min}, flash reads ${c.flash.last} / ${c.flash.min}; `
+    + `clock registers PWR_CON ${hex8(x.pwr)}, SYS_DIV ${hex8(x.sysDiv)}, CLK_CON0-3 ${[x.clk0, x.clk1, x.clk2, x.clk3].map(hex8).join(' ')}, `
+    + `PLL_CON0/1 ${hex8(x.pll0)} ${hex8(x.pll1)}, PLL2_CON0/1 ${hex8(x.pll2a)} ${hex8(x.pll2b)}, SFC_CON ${hex8(x.sfc)}.`);
+}
 function noteSpeed(d, l) {
-  noteRescue(d, l); noteCpu1(d, l); void noteGaps(d);
+  noteRescue(d, l); noteCpu1(d, l); void noteGaps(d); void noteClocks(d);
   if (!d || !l?.speed) return;
   const k = portKey(d), at = speedSaid.get(k);
   if (at != null && Date.now() - at < SPEED_EVERY_MS) return;

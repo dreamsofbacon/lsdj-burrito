@@ -8,7 +8,7 @@ import {logEvent} from './conn-log.js';
 
 export const OP = {INFO: 0x01, READ: 0x02, BEGIN: 0x03, CHUNK: 0x04, COMMIT: 0x05, ABORT: 0x06,
   SETTINGS_GET: 0x10, SETTINGS_SET: 0x11, FX_GET: 0x12, FX_SET: 0x13, THEME_GET: 0x14, THEME_SET: 0x15,
-  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, HANG_TRAIL: 0x1C, AUDIO_GAPS: 0x1D, CPU1_FAULT: 0x1E, LIVE: 0x20,
+  STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, HANG_TRAIL: 0x1C, AUDIO_GAPS: 0x1D, CPU1_FAULT: 0x1E, CLOCKS: 0x1F, LIVE: 0x20,
   CART_INFO: 0x22, CART_READ: 0x23, MUTE_SET: 0x24, SCREEN_INFO: 0x25, SCREEN_ROW: 0x26,
   SCREEN_SYNC: 0x27, SCREEN_PIXELS: 0x28, SCREEN_FRAME: 0x29, REVERB_GET: 0x2A, REVERB_SET: 0x2B, PAD_SET: 0x2C,
   REVERB_SENDS_GET: 0x2D, REVERB_SENDS_SET: 0x2E, VOLUME_SET: 0x2F, SEQ_SET: 0x30, SONG_ROWS: 0x31, SYNC_SET: 0x32,
@@ -478,6 +478,13 @@ export class Link {
     if (r.data.length !== 4 * 31) throw new LinkError('Invalid CPU1 fault from the FM-1.');
     return cpu1FaultFullFrom(Array.from({length: 31}, (_, i) => rd32(r.data, 4 * i)));
   }
+  /* 0.9.98-dev.44, CLOCKS: the speeds and clocks (clocksFrom); null: older firmware */
+  async clocks() {
+    const r = await this.req(OP.CLOCKS, [], {timeout: 600, retries: 1, allow: [0, 1]});
+    if (r.status) return null;
+    if (r.data.length !== 4 * 25) throw new LinkError('Invalid clocks from the FM-1.');
+    return clocksFrom(Array.from({length: 25}, (_, i) => rd32(r.data, 4 * i)));
+  }
   async audioGaps() {
     const r = await this.req(OP.AUDIO_GAPS, [], {timeout: 600, retries: 1, allow: [0, 1]});
     if (r.status) return null;
@@ -641,6 +648,28 @@ export function cpu1FaultFullFrom(w) {
   return {build: u(w[0]), count: u(w[1]), core: u(w[2]), pc: u(w[3]), rets: u(w[4]), emu: u(w[5]),
     r: w.slice(6, 22).map(u), usp: u(w[22]), ssp: u(w[23]), sp: u(w[24]), atSp, atSpCpu0,
     misread: atSp.some((v, i) => v !== atSpCpu0[i])};
+}
+/* 0.9.98-dev.44, CLOCKS (firmware board.c lk_clocks, 25 words) -> {build, spin, sram, flash (each {last, min}: the speed
+   test exact, 24 MHz ticks), c1Frames, c1Busy (ticks), c1MaxTicks (the longest frame seen), t4 (TIMER4 now), fm1Ms,
+   blocks (filled), underruns, regs {pwr, sysDiv, clk0..clk3, pll0, pll1, pll2a, pll2b, sfc}} */
+export function clocksFrom(w) {
+  const u = v => v >>> 0;
+  return {build: u(w[0]), spin: {last: u(w[1]), min: u(w[2])}, sram: {last: u(w[3]), min: u(w[4])}, flash: {last: u(w[5]), min: u(w[6])},
+    c1Frames: u(w[7]), c1Busy: u(w[8]), c1MaxTicks: u(w[9]), t4: u(w[10]), fm1Ms: u(w[11]), blocks: u(w[12]), underruns: u(w[13]),
+    regs: {pwr: u(w[14]), sysDiv: u(w[15]), clk0: u(w[16]), clk1: u(w[17]), clk2: u(w[18]), clk3: u(w[19]),
+      pll0: u(w[20]), pll1: u(w[21]), pll2a: u(w[22]), pll2b: u(w[23]), sfc: u(w[24])}};
+}
+/* Two CLOCKS readings hostMs apart (this computer's clock; under 170 s, as TIMER4 wraps in 179) -> {secs, ppm (the
+   FM-1's crystal against this computer), fps (LSDj's frames a second), gbPct (of a Game Boy's 59.73), busyPct (CPU1
+   emulating), frameMs (a frame on average), maxMs, rateHz (the sound), underruns}; null if they don't fit together */
+export const GB_FPS = 4194304 / 70224;
+export function clockRate(a, b, hostMs) {
+  if (!a || !b || !(hostMs >= 5000 && hostMs < 170000)) return null;
+  const s = hostMs / 1000, dt4 = (b.t4 - a.t4) >>> 0, df = (b.c1Frames - a.c1Frames) >>> 0, db = (b.c1Busy - a.c1Busy) >>> 0;
+  if (!dt4 || b.blocks < a.blocks) return null;
+  const fps = df / s;
+  return {secs: s, ppm: (dt4 / 24e6 / s - 1) * 1e6, fps, gbPct: fps / GB_FPS * 100, busyPct: db / dt4 * 100,
+    frameMs: df ? db / df / 24000 : 0, maxMs: b.c1MaxTicks / 24000, rateHz: (b.blocks - a.blocks) * 256 / s, underruns: b.underruns - a.underruns};
 }
 export function audioGapsFrom(w) {
   const gap = i => w[i] ? {ms: Math.round(w[i] / 2400) / 10, pc: w[i + 1] >>> 0, mark: w[i + 2] >>> 24, beforeUs: Math.round(w[i + 3] / 24),

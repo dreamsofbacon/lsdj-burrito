@@ -3,7 +3,7 @@
 // firmware has sent (11 effect words, 17, + battery, + the 0.9.98 bytes), VOLUME_SET, SEQ_SET and SONG_ROWS,
 // and what older firmware (status 1) gives. A pretend FM-1; no device.
 import assert from 'node:assert/strict';
-import {Link, OP, resetCause} from '../lsdj/link.js';
+import {Link, OP, resetCause, clockRate, GB_FPS} from '../lsdj/link.js';
 
 function fake(answer) {
   const sent = [];
@@ -142,6 +142,22 @@ for (const [name, d, words, batt] of [
   assert.ok(y.cpu1.scanMs >= 0 && y.cpu1.scanMs < 1, `scan after the mark ${y.cpu1.scanMs}`);
   assert.ok(y.cpu1.soundMs < 0 && y.cpu1.soundMs > -1, `sound before the mark ${y.cpu1.soundMs}`);
   const {link: l4} = fake(() => [0, [...w, 0, 0, 0, 0].flatMap(le)]); assert.equal((await l4.hangTrail()).cpu1, null, 'bit 31 clear: none'); }
+/* (0.9.98-dev.44) CLOCKS: 25 words -> speeds, CPU1, TIMER4, blocks, registers; clockRate from two readings */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const regs = [0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A];
+  const w = (frames, busy, t4, blocks, under) => [99, 812, 790, 50, 48, 900, 870, frames, busy, 300000, t4, 1000, blocks, under, ...regs];
+  const {link} = fake(() => [0, w(1000, 2400000, 0xFFFFFF00, 500, 3).flatMap(le)]);
+  const a = await link.clocks();
+  assert.deepEqual([a.build, a.spin.last, a.spin.min, a.sram.min, a.flash.last, a.c1Frames, a.c1MaxTicks, a.t4, a.blocks, a.underruns], [99, 812, 790, 48, 900, 1000, 300000, 0xFFFFFF00, 500, 3]);
+  assert.equal(a.regs.sysDiv, 0x11); assert.equal(a.regs.pll0, 0x16); assert.equal(a.regs.sfc, 0x1A);
+  /* 60 s later, a crystal 100 ppm fast, LSDj at 99% of a Game Boy, CPU1 busy half the time, the sound at 44,118 Hz */
+  const dt4 = Math.round(60 * 24e6 * (1 + 100e-6)), df = Math.round(60 * GB_FPS * 0.99), b = {...a, c1Frames: 1000 + df, c1Busy: 2400000 + dt4 / 2,
+    t4: (0xFFFFFF00 + dt4) >>> 0, blocks: 500 + Math.round(60 * 44117.647 / 256), underruns: 10};
+  const r = clockRate(a, b, 60000);
+  assert.ok(Math.abs(r.ppm - 100) < 1, `ppm ${r.ppm}`); assert.ok(Math.abs(r.gbPct - 99) < 0.05, `gb ${r.gbPct}`);
+  assert.ok(Math.abs(r.busyPct - 50) < 0.01); assert.ok(Math.abs(r.rateHz - 44117.6) < 5); assert.equal(r.underruns, 7);
+  assert.equal(clockRate(a, b, 200000), null, 'TIMER4 wraps in 179 s'); assert.equal(clockRate(a, {...b, blocks: 1}, 60000), null, 'restarted');
+  const {link: l2} = fake(() => [1, []]); assert.equal(await l2.clocks(), null, 'older firmware'); }
 /* (0.9.98-dev.42) CPU1_FAULT: 31 words -> registers, sp, the words at sp from both reads, misread when they differ */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const r = Array.from({length: 16}, (_, i) => 0x01C00000 + i);
