@@ -441,8 +441,8 @@ async function noteUsbAudio(d) {
     net >= 20 ? `the ring's safety net stretched or cut ${net} packets by a frame` : ''].filter(Boolean).join('; ');
   logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) USB sound: ${what}. `
     + `${a.open ? (a.flowing ? 'The computer is recording' : 'The sound input is open but not read') : 'Nothing records now'}`
-    + `${a.pattern ? ' (the test pattern is on)' : ''}; the ring's fill ${a.fillLo === null ? 'not yet known' : `${a.fillLo} to ${a.fillHi} frames in this recording`}`
-    + ` (${UA_BAND[0]} to ${UA_BAND[1]} is its band), ${a.fill} at the last block; the rate converter at ${a.ppm >= 0 ? '+' : ''}${a.ppm.toFixed(0)} ppm. `
+    + `${a.pattern ? ' (the test pattern is on)' : ''}; the ring's low point ${a.fillLo === null ? 'not yet known' : `${a.fillLo} to ${a.fillHi} frames in this recording`}`
+    + ` (${UA_BAND[0]} to ${UA_BAND[1]} is its band; under 46 it runs empty), ${a.fill} at the last block; the rate converter at ${a.ppm >= 0 ? '+' : ''}${a.ppm.toFixed(0)} ppm. `
     + `Since power-on: ${a.missed} packets missed, ${a.empty} empty, ${a.full} blocks dropped, ${a.stalls} stops, `
     + `${a.longer} packets a frame longer, ${a.shorter} shorter, ${n(a.starts, 'recording')}.`);
 }

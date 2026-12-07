@@ -699,11 +699,12 @@ export function audioGapsFrom(w) {
    pattern is on); starts (recordings started); packets, frames (sent in this one); then since power-on: empty (the
    ring ran empty: a packet repeated its last frame), full (the ring was full: a 5.8 ms block dropped), missed (the
    computer asked for a packet and none was ready: 1 ms of sound), stalls (it stopped reading), longer / shorter
-   (packets a frame off the 44.1 pattern, the ring's safety net); fillLo, fillHi (the ring's fill when a block starts,
-   this recording; fillLo null before the first block), fill (the last); written, read (the ring's frame counts);
+   (packets a frame off the 44.1 pattern, the ring's safety net); fillLo, fillHi (the ring's fill just before a block
+   joins it, its low point, this recording; dev.46 took it when the block's interrupt started; fillLo null before the
+   first block), fill (the last); written, read (the ring's frame counts);
    ppm (the rate converter's step against its nominal 7500 / 7497), integ, err (its fill error, frames); blocks
    (sound blocks filled), fm1Ms, t4 (TIMER4); patFrames, patLeft (the test pattern's frames so far, blocks to go)} */
-export const UA_NOMINAL = 268542873, UA_BAND = [96, 160];
+export const UA_NOMINAL = 268542873, UA_BAND = [96, 192];
 export function usbAudioFrom(w) {
   const u = v => v >>> 0, st = u(w[1]);
   return {build: u(w[0]), open: !!(st & 1), primed: !!(st & 2), flowing: !!(st & 4), feeding: !!(st & 8), configured: !!(st & 16), pattern: !!(st & 32),
