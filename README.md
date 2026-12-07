@@ -280,6 +280,22 @@ no LSDj ROM or save. Rebuilding this archive reproduced the published template
 and metadata byte-for-byte. Archive SHA-256:
 `a6b1af73c28c92870604c94133f931c94a6596a5e186dbe3a70fe1811068862d`.
 
+## The FM-1's health in the Log (0.9.98 test builds)
+
+With a 0.9.98 dev build on the FM-1, the page's Log reports how each FM-1 is doing:
+
+- why it last restarted, and its last unplanned restart, kept through a power-off;
+- a speed test every 10 minutes;
+- stall rescues;
+- sound gaps and "ran dry" counts;
+- CPU1 faults;
+- about a minute after it connects, then every 30 minutes, a "speed over 60 s" line: the FM-1's CPU speed as its
+  factory set it, LSDj's speed against a real Game Boy, how busy the second core is, the time it caught up after the
+  sound ran dry, and the screen rate it fitted to its chip.
+
+What each line means, and the link ops behind them: `docs/0.9.98-DEV.md` in
+[lsdj-burrito-src](https://github.com/dreamsofbacon/lsdj-burrito-src).
+
 ## Local preview and checks
 
 ### Virtual FM-1 (3D)
