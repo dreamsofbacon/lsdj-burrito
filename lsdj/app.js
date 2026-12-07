@@ -449,14 +449,13 @@ async function noteUsbAudio(d) {
 /* 0.9.98-dev.44: how fast this FM-1 really runs (link.js clocksFrom / clockRate): two CLOCKS readings a minute apart,
    then one Log line (again every 30 minutes): LSDj's real speed against a Game Boy's, CPU1's headroom, the sound rate,
    its clock against this computer's, the speed test exact, and the clock registers the factory set */
-const clkState = new Map(), CLK_WINDOW_MS = 60000, CLK_EVERY_MS = 30 * 60000;
-function forgetSaid(k) {
-  for (const m of [speedSaid, rescueSaid, cpu1Said, c1fSaid, gapSaid, gapAsked, uaSaid, uaAsked, clkState]) m.delete(k);
-}
+/* (2026-12-07) kept per FM-1 entry, not per port: another FM-1 given a port (Windows moving the names round) gets its
+   own line, not the other one's 30-minute wait */
+const clkState = new WeakMap(), CLK_WINDOW_MS = 60000, CLK_EVERY_MS = 30 * 60000;
 async function noteClocks(d) {
   if (!d) return;
-  const k = portKey(d), s = clkState.get(k) || {}, now = performance.now();
-  clkState.set(k, s);
+  const k = portKey(d), s = clkState.get(d) || {}, now = performance.now();
+  clkState.set(d, s);
   if (s.busy || (s.logged && now - s.logged < CLK_EVERY_MS) || (s.a && now - s.at < CLK_WINDOW_MS)) return;
   const l = djLinkFor(k); if (!l?.clocks) return;
   s.busy = true;
@@ -587,10 +586,6 @@ async function scan() {
        searched again in a moment, a few times, so a DJ deck on it gets it back */
     const missing = before.filter(o => !devices.some(d => sameDev(d, o)));
     for (const o of missing) logEvent(`FM-1 ${portKey(o)} (${o.info?.title || 'no LSDj'}) is no longer found.`);
-    /* (2026-12-07, after dev.47) what the Log said of an FM-1 is kept by port: a new FM-1 on that port (another unit, or Windows
-       moving the names round) starts afresh, or its speed line waits out the other's 30 minutes and its counts are
-       compared with the other's */
-    for (const d of devices) if (!before.some(o => sameDev(o, d))) forgetSaid(portKey(d));
     for (const d of devices) if (before.length && !before.some(o => sameDev(o, d))) logEvent(`FM-1 ${portKey(d)} (${d.info.title || 'no LSDj'}) found.`);
     if (missing.some(o => o.input.state === 'connected' && o.output.state === 'connected') && searchAgain < 5) { searchAgain++; setTimeout(() => void scan(), 2000); }
     else if (!missing.length) searchAgain = 0;
