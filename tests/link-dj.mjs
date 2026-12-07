@@ -3,7 +3,7 @@
 // firmware has sent (11 effect words, 17, + battery, + the 0.9.98 bytes), VOLUME_SET, SEQ_SET and SONG_ROWS,
 // and what older firmware (status 1) gives. A pretend FM-1; no device.
 import assert from 'node:assert/strict';
-import {Link, OP, resetCause, clockRate, GB_FPS} from '../lsdj/link.js';
+import {Link, OP, resetCause, clockRate, GB_FPS, UA_NOMINAL} from '../lsdj/link.js';
 
 function fake(answer) {
   const sent = [];
@@ -191,6 +191,23 @@ for (const [name, d, words, batt] of [
   assert.deepEqual(x.latest, {ms: 12, pc: 0x02001234, mark: 0, beforeUs: 2000, agoS: 1});
   const {link: l2} = fake(() => [0, Array(16).fill(0).flatMap(le)]); const y = await l2.audioGaps(); assert.equal(y.longest, null); assert.equal(y.latest, null);
   const {link: l3} = fake(() => [1, []]); assert.equal(await l3.audioGaps(), null, 'older firmware'); }
+/* (0.9.98-dev.46) USB_AUDIO: 24 words -> the USB sound's state, counts, the ring's fill and the rate converter */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const w = [0xABCD1234, 1 | 2 | 4 | 8 | 16, 3, 60000, 2646000, 2, 1, 7, 4, 30, 12, 71, 190, 128, 500000, 499870,
+    Math.round(UA_NOMINAL * (1 + 150e-6)), -12345 >>> 0, -3 * 256 >>> 0, 20000, 120000, 0x12345678, 0, 0];
+  const {link, sent} = fake(() => [0, w.flatMap(le)]);
+  const x = await link.usbAudio();
+  assert.equal(OP.USB_AUDIO, 0x0C); assert.deepEqual(sent[0], {op: 0x0C, body: []});
+  assert.deepEqual([x.build, x.open, x.primed, x.flowing, x.feeding, x.configured, x.pattern], [0xABCD1234, true, true, true, true, true, false]);
+  assert.deepEqual([x.starts, x.packets, x.frames, x.empty, x.full, x.missed, x.stalls, x.longer, x.shorter], [3, 60000, 2646000, 2, 1, 7, 4, 30, 12]);
+  assert.deepEqual([x.fillLo, x.fillHi, x.fill, x.written, x.read], [71, 190, 128, 500000, 499870]);
+  assert.ok(Math.abs(x.ppm - 150) < 0.01, `${x.ppm} ppm`); assert.equal(x.integ, -12345); assert.equal(x.err, -3);
+  assert.deepEqual([x.blocks, x.fm1Ms, x.t4, x.patFrames, x.patLeft], [20000, 120000, 0x12345678, 0, 0]);
+  const w2 = w.slice(); w2[1] = 16 | 32; w2[11] = 0xFFFFFFFF; w2[12] = 0; w2[22] = 44100; w2[23] = 1500;
+  const {link: l2} = fake(() => [0, w2.flatMap(le)]); const y = await l2.usbAudio();
+  assert.deepEqual([y.open, y.flowing, y.configured, y.pattern, y.fillLo, y.fillHi, y.patFrames, y.patLeft], [false, false, true, true, null, 0, 44100, 1500]);
+  const {link: l3} = fake(() => [1, []]); assert.equal(await l3.usbAudio(), null, 'older firmware, or no USB audio');
+  const {link: l4} = fake(() => [0, w.slice(0, 23).flatMap(le)]); await assert.rejects(l4.usbAudio(), /Invalid USB sound/); }
 /* (0.9.98-dev.33) a hang's rescue gate: CPU1 running but parked by a save, CPU0 on one PC; the last stall's PC in 25 bits */
 { const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
   const w = Array(31).fill(0); w[1] = 254; w[0] = 1;

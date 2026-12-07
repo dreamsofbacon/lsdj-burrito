@@ -6,7 +6,7 @@
 //   reply    F0 7D 'G' 'S' op status [data] F7      data bytes as 7-bit pairs
 import {logEvent} from './conn-log.js';
 
-export const OP = {INFO: 0x01, READ: 0x02, BEGIN: 0x03, CHUNK: 0x04, COMMIT: 0x05, ABORT: 0x06,
+export const OP = {INFO: 0x01, READ: 0x02, BEGIN: 0x03, CHUNK: 0x04, COMMIT: 0x05, ABORT: 0x06, USB_AUDIO: 0x0C,
   SETTINGS_GET: 0x10, SETTINGS_SET: 0x11, FX_GET: 0x12, FX_SET: 0x13, THEME_GET: 0x14, THEME_SET: 0x15,
   STORE: 0x16, MIDI_GET: 0x17, MIDI_SET: 0x18, FEAT_GET: 0x19, FEAT_SET: 0x1A, HANG_DIAG: 0x1B, HANG_TRAIL: 0x1C, AUDIO_GAPS: 0x1D, CPU1_FAULT: 0x1E, CLOCKS: 0x1F, LIVE: 0x20,
   CART_INFO: 0x22, CART_READ: 0x23, MUTE_SET: 0x24, SCREEN_INFO: 0x25, SCREEN_ROW: 0x26,
@@ -492,6 +492,14 @@ export class Link {
     if (r.data.length !== 4 * 16) throw new LinkError('Invalid sound gaps from the FM-1.');
     return audioGapsFrom(Array.from({length: 16}, (_, i) => rd32(r.data, 4 * i)));
   }
+  /* 0.9.98-dev.46, USB_AUDIO: the USB sound's own counts (usbAudioFrom); null: older firmware, or a build without
+     USB audio */
+  async usbAudio() {
+    const r = await this.req(OP.USB_AUDIO, [], {timeout: 600, retries: 1, allow: [0, 1]});
+    if (r.status) return null;
+    if (r.data.length !== 4 * 24) throw new LinkError('Invalid USB sound counts from the FM-1.');
+    return usbAudioFrom(Array.from({length: 24}, (_, i) => rd32(r.data, 4 * i)));
+  }
   async lastRestart() {
     const r = await this.req(OP.LAST_RESTART, [], {timeout: 600, retries: 1, allow: [0, 1]});
     if (r.status) return null;
@@ -685,6 +693,24 @@ export function audioGapsFrom(w) {
   const gap = i => w[i] ? {ms: Math.round(w[i] / 2400) / 10, pc: w[i + 1] >>> 0, mark: w[i + 2] >>> 24, beforeUs: Math.round(w[i + 3] / 24),
     agoS: Math.round(((w[15] - w[i + 4]) >>> 0) / 100) / 10} : null;
   return {blocks: w[0] >>> 0, gaps: w[1] >>> 0, lost: w[2] >>> 0, underruns: w[3] >>> 0, isrMaxUs: Math.round(w[4] / 24), longest: gap(5), latest: gap(10)};
+}
+/* 0.9.98-dev.46, USB_AUDIO (firmware board.c lk_usb_audio, 24 words) -> the USB sound's own counts: {build; open (the
+   computer has the sound input open), primed, flowing (it takes our packets), feeding, configured, pattern (the test
+   pattern is on); starts (recordings started); packets, frames (sent in this one); then since power-on: empty (the
+   ring ran empty: a packet repeated its last frame), full (the ring was full: a 5.8 ms block dropped), missed (the
+   computer asked for a packet and none was ready: 1 ms of sound), stalls (it stopped reading), longer / shorter
+   (packets a frame off the 44.1 pattern, the ring's safety net); fillLo, fillHi (the ring's fill when a block starts,
+   this recording; fillLo null before the first block), fill (the last); written, read (the ring's frame counts);
+   ppm (the rate converter's step against its nominal 7500 / 7497), integ, err (its fill error, frames); blocks
+   (sound blocks filled), fm1Ms, t4 (TIMER4); patFrames, patLeft (the test pattern's frames so far, blocks to go)} */
+export const UA_NOMINAL = 268542873, UA_BAND = [96, 160];
+export function usbAudioFrom(w) {
+  const u = v => v >>> 0, st = u(w[1]);
+  return {build: u(w[0]), open: !!(st & 1), primed: !!(st & 2), flowing: !!(st & 4), feeding: !!(st & 8), configured: !!(st & 16), pattern: !!(st & 32),
+    starts: u(w[2]), packets: u(w[3]), frames: u(w[4]), empty: u(w[5]), full: u(w[6]), missed: u(w[7]), stalls: u(w[8]),
+    longer: u(w[9]), shorter: u(w[10]), fillLo: u(w[11]) === 0xFFFFFFFF ? null : u(w[11]), fillHi: u(w[12]), fill: u(w[13]),
+    written: u(w[14]), read: u(w[15]), ppm: (u(w[16]) / UA_NOMINAL - 1) * 1e6, integ: w[17] | 0, err: (w[18] | 0) / 256,
+    blocks: u(w[19]), fm1Ms: u(w[20]), t4: u(w[21]), patFrames: u(w[22]), patLeft: u(w[23])};
 }
 export function hangTrailFrom(w) {
   /* (0.9.98-dev.38) after a watchdog reset (count 0xFFFFFFFF): the interrupts' last PCs and the last 16 marks from

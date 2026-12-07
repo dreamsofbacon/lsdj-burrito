@@ -288,6 +288,8 @@ With a 0.9.98 dev build on the FM-1, the page's Log reports how each FM-1 is doi
 - a speed test every 10 minutes;
 - stall rescues;
 - sound gaps and "ran dry" counts;
+- USB sound trouble (0.9.98-dev.46): packets the computer asked for and none was ready, the ring empty or full, the
+  computer stopping reading, and the ring's fill;
 - CPU1 faults;
 - about a minute after it connects, then every 30 minutes, a "speed over 60 s" line: the FM-1's CPU speed as its
   factory set it, LSDj's speed against a real Game Boy, how busy the second core is, the time it caught up after the

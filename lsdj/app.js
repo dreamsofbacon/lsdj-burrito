@@ -2,7 +2,7 @@
 // The page: connect to the FM-1's running LSDJ Burrito firmware (lsdj/link.js)
 // for live effects, songs, colours and settings. Never writes firmware.
 import {startGamepad, loadMaps, mapFor, saveMap, loadPick, savePick, assign, takenFrom, isDefaultMap, defaultMapFor, inputName, GB_ORDER, SLOTS} from './gamepad.js';
-import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS, clockRate, GB_FPS} from './link.js';
+import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS, clockRate, GB_FPS, UA_BAND} from './link.js';
 import {confirmSaveImport} from './save-file.js';
 import {mountSongsUi, setSongsHooks, drawSongsDevices, songsState} from './songs-ui.js';
 import {showDeviceTheme, setMatching, matching} from './page-theme.js';
@@ -411,6 +411,41 @@ async function noteGaps(d) {
   logEvent(`${who}: ${what}. Since power-on: ${g.gaps} late, ${g.lost} blocks lost, ${g.underruns} ran dry; the longest sound interrupt ${g.isrMaxUs} µs`
     + `${g.longest ? `; the longest gap came ${gapText(g.longest)}` : ''}.`);
 }
+/* 0.9.98-dev.46: the USB sound's own trouble (link.js usbAudioFrom), asked every 5 s with the gaps: Colin hears
+   trouble over USB that the headphones don't have, and the gaps above cover only what both share. One Log line each
+   time the computer asked for a packet and none was ready, the ring ran empty or full, the computer stopped reading,
+   a recording started, or the ring's safety net keeps acting. A fresh page logs what it finds since power-on, once.
+   Older firmware (no answer to the op) is asked again only after 10 minutes. */
+const uaSaid = new Map(), uaAsked = new Map(), UA_RETRY_MS = 10 * 60000;
+async function noteUsbAudio(d) {
+  if (!d?.info?.usbVol) return;   /* (INFO: firmware with USB sound, 0.9.98-dev.15 and newer) */
+  const k = portKey(d), t = uaAsked.get(k);
+  if (t === 'busy' || (t && Date.now() < t)) return;
+  const l = djLinkFor(k); if (!l?.usbAudio) return;
+  uaAsked.set(k, 'busy');
+  let a = null; try { a = await l.usbAudio(); } catch { a = null; }
+  uaAsked.set(k, Date.now() + (a ? GAP_EVERY_MS : UA_RETRY_MS));
+  if (!a) return;
+  const seen = uaSaid.get(k), was = seen && a.blocks >= seen.blocks ? seen : null;   /* (fewer blocks: it restarted) */
+  uaSaid.set(k, a);
+  const since = key => a[key] - (was?.[key] ?? 0);
+  const missed = since('missed'), empty = since('empty'), full = since('full'), stalls = since('stalls'), starts = since('starts'),
+    net = since('longer') + since('shorter');
+  if (missed <= 0 && empty <= 0 && full <= 0 && stalls <= 0 && starts <= 0 && net < 20) return;
+  const n = (v, one, many = `${one}s`) => `${v} ${v === 1 ? one : many}`;
+  const what = [starts > 0 ? `the computer started recording ${n(starts, 'time')}` : '',
+    missed > 0 ? `the computer asked for a packet ${n(missed, 'time')} when none was ready (1 ms of sound each)` : '',
+    empty > 0 ? `the ring ran empty ${n(empty, 'time')} (a packet repeated its last frame)` : '',
+    full > 0 ? `${n(full, 'block')} of 5.8 ms dropped (the ring full: the computer wasn't taking the sound)` : '',
+    stalls > 0 ? `the computer stopped reading ${n(stalls, 'time')}` : '',
+    net >= 20 ? `the ring's safety net stretched or cut ${net} packets by a frame` : ''].filter(Boolean).join('; ');
+  logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) USB sound: ${what}. `
+    + `${a.open ? (a.flowing ? 'The computer is recording' : 'The sound input is open but not read') : 'Nothing records now'}`
+    + `${a.pattern ? ' (the test pattern is on)' : ''}; the ring's fill ${a.fillLo === null ? 'not yet known' : `${a.fillLo} to ${a.fillHi} frames in this recording`}`
+    + ` (${UA_BAND[0]} to ${UA_BAND[1]} is its band), ${a.fill} at the last block; the rate converter at ${a.ppm >= 0 ? '+' : ''}${a.ppm.toFixed(0)} ppm. `
+    + `Since power-on: ${a.missed} packets missed, ${a.empty} empty, ${a.full} blocks dropped, ${a.stalls} stops, `
+    + `${a.longer} packets a frame longer, ${a.shorter} shorter, ${n(a.starts, 'recording')}.`);
+}
 /* 0.9.98-dev.44: how fast this FM-1 really runs (link.js clocksFrom / clockRate): two CLOCKS readings a minute apart,
    then one Log line (again every 30 minutes): LSDj's real speed against a Game Boy's, CPU1's headroom, the sound rate,
    its clock against this computer's, the speed test exact, and the clock registers the factory set */
@@ -447,7 +482,7 @@ async function noteClocks(d) {
     + `PLL_CON0/1 ${hex8(x.pll0)} ${hex8(x.pll1)}, PLL2_CON0/1 ${hex8(x.pll2a)} ${hex8(x.pll2b)}, SFC_CON ${hex8(x.sfc)}.`);
 }
 function noteSpeed(d, l) {
-  noteRescue(d, l); noteCpu1(d, l); void noteGaps(d); void noteClocks(d);
+  noteRescue(d, l); noteCpu1(d, l); void noteGaps(d); void noteUsbAudio(d); void noteClocks(d);
   if (!d || !l?.speed) return;
   const k = portKey(d), at = speedSaid.get(k);
   if (at != null && Date.now() - at < SPEED_EVERY_MS) return;
