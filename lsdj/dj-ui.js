@@ -482,7 +482,8 @@ function steerMaster(t) {
   if (!o) { master.anchorBpm = null; master.steerEnd = 0; if (master.trim !== 1) setTrim(1); return; }
   if (o.live.bpm !== master.anchorBpm) {   /* its LSDj's tempo, each time it changes (a tempo set here after stays) */
     master.anchorBpm = o.live.bpm;
-    if (clampBpm(o.live.bpm) !== master.bpm) { setMasterBpm(o.live.bpm); say(`Master: ${bpmText(master.bpm)} BPM, deck ${NAMES[o.i]}'s (its LSDj plays on its own clock).`); }
+    if (clampBpm(o.live.bpm) !== master.bpm) { setMasterBpm(o.live.bpm); say(`Master: ${bpmText(master.bpm)} BPM, deck ${NAMES[o.i]}'s (its LSDj plays on its own clock).`);
+      logEvent(`Master: ${bpmText(master.bpm)} BPM, from deck ${NAMES[o.i]}'s LSDj (it plays on its own clock); synced decks follow.`); }
   }
   if (master.steerEnd) { if (t < master.steerEnd) return; master.steerEnd = 0; setTrim(1); }
   if (Math.abs(o.live.bpm - master.bpm) > 0.5) return;   /* another tempo chosen here: its bars aren't the master's to keep */
@@ -505,7 +506,20 @@ function followMaster(d, atOnce = false) {
   const gap = offset(d.clock.phase(t), m.phase);
   if (gap == null || Math.abs(gap) < (atOnce ? 0.05 : LOCK_SLACK)) return;
   const {factor, ms} = syncBend(gap, d.bpm);
-  if (factor !== 1) deckBend(d, factor * master.trim, ms);
+  if (factor !== 1) { deckBend(d, factor * master.trim, ms); noteSyncFix(d, gap, factor, t); }
+}
+/* (2026-12-08) Sync's corrections in the Log, at most a line every SYNC_LOG_MS a deck: Colin heard a synced deck go
+   faster and slower while it said "in sync", and the Log had nothing (say() leaves Sync lines out of it) */
+const SYNC_LOG_MS = 5000;
+function noteSyncFix(d, gap, factor, t) {
+  const n = d.syncFix || (d.syncFix = {n: 0, gap: 0, bend: 0, since: t, said: -Infinity});
+  n.n++; if (Math.abs(gap) > Math.abs(n.gap)) n.gap = gap; if (Math.abs(factor - 1) > Math.abs(n.bend)) n.bend = factor - 1;
+  if (t - n.said < SYNC_LOG_MS) return;
+  const rows = (Math.abs(n.gap) / 6).toFixed(2), pct = (n.bend * 100).toFixed(1);
+  logEvent(`Deck ${NAMES[d.i]}: Sync corrected it ${n.n} time(s) in ${((t - n.since) / 1000).toFixed(1)} s: up to ${rows} rows ${n.gap > 0 ? 'behind' : 'ahead'} the master, `
+    + `played up to ${n.bend > 0 ? '+' : ''}${pct} % to close it; the deck ${d.bpm} BPM, the master ${master.bpm} BPM, its trim ${((master.trim - 1) * 100).toFixed(2)} %`
+    + `${anchorDeck() ? `, the master following deck ${NAMES[anchorDeck().i]} (its LSDj on its own clock)` : ''}.`);
+  d.syncFix = {n: 0, gap: 0, bend: 0, since: t, said: t};
 }
 /* nudge: faster / slower while held; it lets go of Sync (by hand from then on) */
 const nudge = (d, dir) => {
