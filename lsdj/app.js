@@ -2,7 +2,7 @@
 // The page: connect to the FM-1's running LSDJ Burrito firmware (lsdj/link.js)
 // for live effects, songs, colours and settings. Never writes firmware.
 import {startGamepad, loadMaps, mapFor, saveMap, loadPick, savePick, assign, takenFrom, isDefaultMap, defaultMapFor, inputName, GB_ORDER, SLOTS} from './gamepad.js';
-import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS, clockRate, GB_FPS, UA_BAND} from './link.js';
+import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS, clockRate, GB_FPS, UA_BAND, parkedAt} from './link.js';
 import {confirmSaveImport} from './save-file.js';
 import {mountSongsUi, setSongsHooks, drawSongsDevices, songsState} from './songs-ui.js';
 import {showDeviceTheme, setMatching, matching} from './page-theme.js';
@@ -451,20 +451,23 @@ async function noteUsbAudio(d) {
    its clock against this computer's, the speed test exact, and the clock registers the factory set */
 /* (2026-12-07) kept per FM-1 entry, not per port: another FM-1 given a port (Windows moving the names round) gets its
    own line, not the other one's 30-minute wait */
-const clkState = new WeakMap(), CLK_WINDOW_MS = 60000, CLK_EVERY_MS = 30 * 60000;
+const clkState = new WeakMap(), CLK_WINDOW_MS = 60000, CLK_EVERY_MS = 30 * 60000, CLK_QUIET_MS = 15000;
 async function noteClocks(d) {
   if (!d) return;
   const k = portKey(d), s = clkState.get(d) || {}, now = performance.now();
   clkState.set(d, s);
   if (s.busy || (s.logged && now - s.logged < CLK_EVERY_MS) || (s.a && now - s.at < CLK_WINDOW_MS)) return;
   const l = djLinkFor(k); if (!l?.clocks) return;
+  /* (2026-12-08) not across a song send, a backup or a store (they pause LSDj, and the flash work goes on after
+     their last op): the minute starts 15 s after, and one they fall in is thrown away */
+  if (now - parkedAt(l.output) < CLK_QUIET_MS) { s.a = null; return; }
   s.busy = true;
   let c = null; const t0 = performance.now();
   try { c = await l.clocks(); } catch { c = null; }
   const t1 = performance.now(), t = (t0 + t1) / 2; s.busy = false;
   if (c) c.rtt = t1 - t0;   /* (dev.45: ppm only from quick answers) */
   if (!c) { s.logged = t; s.a = null; return; }   /* (older firmware, or no answer: ask again later) */
-  if (!s.a || t - s.at > 170000 || c.c1Frames < s.a.c1Frames) { s.a = c; s.at = t; return; }
+  if (!s.a || t - s.at > 170000 || c.c1Frames < s.a.c1Frames || parkedAt(l.output) > s.at - CLK_QUIET_MS) { s.a = c; s.at = t; return; }
   const r = clockRate(s.a, c, t - s.at); s.a = null; s.logged = t;
   if (!r) return;
   const f1 = v => v.toFixed(1), x = c.regs, mhz = k => `${Math.round(k / 1000)} MHz`;

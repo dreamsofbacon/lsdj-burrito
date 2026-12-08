@@ -109,6 +109,7 @@ export class Link {
      req). Its reply is ignored, or taken by a waiting request of the same op (the same answer). */
   post(op, bytes = []) {
     if (this.closed) return false;
+    if (PARKS.has(op)) PARKED.set(this.output, performance.now());
     try { this.output.send(frame(op, bytes)); return true; } catch { return false; }
   }
   close() {
@@ -126,6 +127,7 @@ export class Link {
   /* this FM-1 takes tagged requests (0.9.98-dev.3): a late reply then carries an old tag and is never taken */
   get tagged() { return tagsOn.get(this.output) === true; }
   req(op, bytes = [], {timeout = 1500, allow = [0], retries = 0, signal, accept = () => true} = {}) {
+    if (PARKS.has(op)) PARKED.set(this.output, performance.now());
     const once = () => new Promise((resolve, reject) => {
       if (this.closed) return reject(new LinkError('Disconnected from the FM-1.'));
       if (signal?.aborted) return reject(new LinkError('Cartridge read cancelled.'));
@@ -661,6 +663,12 @@ export function cpu1FaultFullFrom(w) {
 /* 0.9.98-dev.44, CLOCKS (firmware board.c lk_clocks, 25 words) -> {build, spin, sram, flash (each {last, min}: the speed
    test exact, 24 MHz ticks), c1Frames, c1Busy (ticks), c1MaxTicks (the longest frame seen), t4 (TIMER4 now), fm1Ms,
    blocks (filled), underruns, regs {pwr, sysDiv, clk0..clk3, pll0, pll1, pll2a, pll2b, sfc}} */
+/* (2026-12-08) ops that pause LSDj on CPU1 or read / write the flash (song send and backup, cartridge read, store):
+   a speed line over a minute holding one measures the pause, not the chip (Colin's Log: 73% and 79% after installs) */
+/* kept by the MIDI output, which every Link on that FM-1 shares: when one of them was last sent (performance.now) */
+const PARKED = new WeakMap();
+export const parkedAt = output => PARKED.get(output) ?? -Infinity;
+const PARKS = new Set([OP.BEGIN, OP.CHUNK, OP.COMMIT, OP.ABORT, OP.READ, OP.READ_STREAM, OP.CART_READ, OP.STORE]);
 export function clocksFrom(w) {
   const u = v => v >>> 0;
   return {build: u(w[0]), spin: {last: u(w[1]), min: u(w[2])}, sram: {last: u(w[3]), min: u(w[4])}, flash: {last: u(w[5]), min: u(w[6])},
