@@ -118,6 +118,41 @@ export function tapper() {
 
 /* the tempo of an outside clock (another device, a mixer, a DAW): feed(t) at each 0xF8 -> the tempo over the last
    beat (24 clocks), or null until there is one; a gap over 1 s starts over */
+/* (2026-12-08) An outside master clock (an FM-1 leading, or Clock in): its tempo and position from a straight line fitted
+   through the arrival times of its last FIT_CLOCKS clocks. clockMeter (below) took the tempo from one beat's two ends
+   and the position from the last clock alone: USB and the browser stamp each clock a few ms early or late, which over
+   one beat is about 1 %, so a deck synced to it read 119-121 BPM, changed its own clock's tempo with each reading, and
+   Sync chased single clocks with 8 % bends (110 BPM): heard (Colin's DJ test, 2026-12-08). The line averages that
+   out. A clock more than FIT_JUMP clocks off it (the master's tempo changed, or a jump) starts the fit again from it;
+   so does a second without clocks. feed(t, tick) each clock (tick: clocks since Start); ready once FIT_READY clocks
+   are in; bpm() to a tenth; phase(t) the clocks since Start at time t. */
+export const FIT_CLOCKS = 8 * PPQN, FIT_READY = PPQN / 2, FIT_JUMP = 1.5;
+export function clockFit(size = FIT_CLOCKS) {
+  let pts = [], fit = null;
+  const refit = () => {
+    const n = pts.length;
+    if (n < 2) { fit = null; return; }
+    let mt = 0, mk = 0;
+    for (const [t, k] of pts) { mt += t; mk += k; }
+    mt /= n; mk /= n;
+    let sxx = 0, sxy = 0;
+    for (const [t, k] of pts) { sxx += (t - mt) * (t - mt); sxy += (t - mt) * (k - mk); }
+    fit = sxx > 0 && sxy > 0 ? {t0: mt, k0: mk, s: sxy / sxx} : null;
+  };
+  const at = t => fit.k0 + (t - fit.t0) * fit.s;
+  return {
+    feed(t, tick) {
+      if (pts.length && t - pts[pts.length - 1][0] > 1000) pts = [];
+      if (fit && pts.length >= FIT_READY && Math.abs(at(t) - tick) > FIT_JUMP) pts = [];
+      pts.push([t, tick]); if (pts.length > size) pts.shift();
+      refit();
+    },
+    get ready() { return !!fit && pts.length >= FIT_READY; },
+    bpm() { return this.ready ? Math.round(fit.s * 60000 / PPQN * 10) / 10 : null; },
+    phase(t) { return this.ready ? at(t) : null; },
+    reset() { pts = []; fit = null; },
+  };
+}
 export function clockMeter() {
   let ts = [];
   return {

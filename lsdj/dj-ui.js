@@ -19,7 +19,7 @@
 //   on that FM-1's link, or (0.9.98) the song row map: click a row to cue it.
 import {startClock, clampBpm, PPQN, CLOCK, START, CONTINUE, STOP, LOOKAHEAD_MS, workerTimer} from './midiclock.js';
 import {sameFm1, OP} from './link.js';
-import {BAR, BEAT, NUDGE, SYNC_MAX_BEND, offset, syncBend, nextOn, START_ON, startUnit, startTime, chainEnd, chainStart, countIn, crossfade, CURVES, djFilter, tapper, clockMeter} from './dj.js';
+import {BAR, BEAT, NUDGE, SYNC_MAX_BEND, offset, syncBend, nextOn, START_ON, startUnit, startTime, chainEnd, chainStart, countIn, crossfade, CURVES, djFilter, tapper, clockFit} from './dj.js';
 import {PRESETS, preset, readMidi, actionFor, out, learnRule, saveLearned, loadLearned} from './mixers.js';
 import {stepBpm, repeater, scaleBpm, glide, glideAt, GLIDE_BARS, PITCH_RANGES, rangeText, pickRange, pitchOf, pitchFree, rangeFor, bpmOfPitch, PADS, loadPads, savePads} from './dj-tempo.js';
 import {unpackFx, packFx, unpackReverb, packReverb, packReverbSends, CHANNELS, firmwareNumber, unpackSettings, PRESETS as THEME_COLOURS, CUSTOM_THEME, THEMES, unpackMidi, packMidi, paramSet, PARAM} from './fx-model.js';
@@ -116,7 +116,9 @@ function masterNow(t = now()) {
   const e = master.ext;
   if (!e?.running) return {phase: null, bpm: e?.bpm || master.bpm};
   const b = e.bpm || master.bpm;
-  return {phase: e.ticks + Math.min(1, (t - e.lastAt) * b * PPQN / 60000), bpm: b};
+  /* (2026-12-08) from the line fitted through its clocks (dj.js clockFit); the last clock only until that has enough */
+  const p = e.fit.phase(t);
+  return {phase: p ?? e.ticks + Math.min(1, (t - e.lastAt) * b * PPQN / 60000), bpm: b};
 }
 /* A tempo change updates the numbers only (the readout, by tick; the box, here), never the whole layout: Tap
    pressed quickly redrew both decks, their rows and the mixer on every tap and could freeze the page. */
@@ -247,11 +249,16 @@ function drawPlay(only = null) {
   b.textContent = running ? '■ Stop all' : '▶ Play all'; b.classList.toggle('on', running);
 }
 /* an outside master on a MIDI input: its clocks counted, its tempo measured */
+const FIT_STEP = 0.15;
 function hearMaster(e) {
   const b = e.data?.[0], ext = master.ext;
   if (!ext) return;
-  if (b === CLOCK) { ext.ticks++; ext.lastAt = e.timeStamp || now(); const v = ext.meter.feed(ext.lastAt); if (v) ext.bpm = v; }
-  else if (b === START) { ext.running = true; ext.ticks = 0; ext.lastAt = e.timeStamp || now(); ext.meter.reset(); }
+  if (b === CLOCK) {
+    ext.ticks++; ext.lastAt = e.timeStamp || now(); ext.fit.feed(ext.lastAt, ext.ticks);
+    /* the tempo the synced decks take: moved only by FIT_STEP or more, so the fit's last tenth doesn't retune them */
+    const v = ext.fit.bpm(); if (v && (!ext.bpm || Math.abs(v - ext.bpm) >= FIT_STEP)) ext.bpm = v;
+  }
+  else if (b === START) { ext.running = true; ext.ticks = 0; ext.lastAt = e.timeStamp || now(); ext.fit.reset(); }
   else if (b === CONTINUE) ext.running = true;
   else if (b === STOP) ext.running = false;
 }
@@ -261,7 +268,7 @@ function setSource(v) {
   if (v && v !== 'page') {
     const input = [...(hooks.access()?.inputs?.values() || [])].find(p => p.id === v);
     if (input) {
-      master.source = v; master.ext = {input, ticks: 0, lastAt: 0, running: false, bpm: 0, meter: clockMeter()};
+      master.source = v; master.ext = {input, ticks: 0, lastAt: 0, running: false, bpm: 0, fit: clockFit()};
       input.open?.().catch?.(() => {});
       input.addEventListener?.('midimessage', hearMaster);
       master.clock?.stop();

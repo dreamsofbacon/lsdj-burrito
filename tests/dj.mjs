@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // lsdj/dj.js: the DJ layout's maths (node tests/dj.mjs).
 import assert from 'node:assert/strict';
-import {BEAT, BAR, position, offset, syncBend, nextOn, START_ON, startUnit, startTime, chainEnd, chainStart, countIn, crossfade, level, djFilter, tapper, clockMeter, SYNC_MAX_BEND, SYNC_MIN_MS} from '../lsdj/dj.js';
+import {BEAT, BAR, position, offset, syncBend, nextOn, START_ON, startUnit, startTime, chainEnd, chainStart, countIn, crossfade, level, djFilter, tapper, clockMeter, clockFit, FIT_READY, SYNC_MAX_BEND, SYNC_MIN_MS} from '../lsdj/dj.js';
 import {PPQN} from '../lsdj/midiclock.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
@@ -115,4 +115,27 @@ assert.deepEqual(djFilter(0), {type: 0, cutoff: 0, reso: 0}); assert.deepEqual(d
   assert.equal(r, 128);
   assert.equal(m.feed(24 * clock + 2000), null, 'stopped: starts over'); }
 
-console.log('PASS DJ maths: bar position, offset to the master, Sync bend, next beat / bar, crossfader curves, DJ filter, tap tempo, clock tempo');
+/* an outside clock fitted (2026-12-08): clocks stamped up to 6 ms early or late (USB, the browser) */
+{ let seed = 7; const jit = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed / 2147483648 - 0.5) * 12; };
+  const f = clockFit(), m = clockMeter(), c120 = 60000 / (120 * PPQN);
+  let worstBpm = 0, worstPh = 0, meterLo = 999, meterHi = 0;
+  for (let k = 1; k <= 600; k++) {
+    const t = k * c120 + jit(); f.feed(t, k); const v = m.feed(t);
+    if (v) { meterLo = Math.min(meterLo, v); meterHi = Math.max(meterHi, v); }
+    if (k > 2 * PPQN) { if (k > 4 * PPQN) worstBpm = Math.max(worstBpm, Math.abs(f.bpm() - 120)); worstPh = Math.max(worstPh, Math.abs(f.phase(k * c120 + 5) - (k + 5 / c120))); }
+  }
+  assert.ok(meterHi - meterLo >= 1, `the one-beat meter wanders (${meterLo}..${meterHi})`);
+  assert.ok(worstBpm <= 0.15, `the fit holds the tempo (${worstBpm})`);
+  assert.ok(worstPh < 0.15, `the fit holds the position (${worstPh} clocks)`);
+  /* the master's tempo changed to 130: followed within 2 beats (position) and 4 (tempo) */
+  const c130 = 60000 / (130 * PPQN), t0 = 600 * c120;
+  for (let i = 1; i <= 4 * PPQN; i++) {
+    const k = 600 + i, t = t0 + i * c130 + jit(); f.feed(t, k);
+    if (i >= 2 * PPQN) assert.ok(Math.abs(f.phase(t0 + i * c130) - k) < 0.5, `position after a tempo change (${i})`);
+  }
+  assert.ok(Math.abs(f.bpm() - 130) <= 0.2, `tempo after a change (${f.bpm()})`);
+  f.feed(t0 + 4 * PPQN * c130 + 2000, 600 + 4 * PPQN + 1); assert.equal(f.ready, false, 'stopped: starts over');
+  for (let i = 0; i < FIT_READY - 1; i++) f.feed(5e6 + i * c120, i + 1);
+  assert.equal(f.bpm(), null, 'not before FIT_READY clocks'); }
+
+console.log('PASS DJ maths: bar position, offset to the master, Sync bend, next beat / bar, crossfader curves, DJ filter, tap tempo, clock tempo, clock fit');
