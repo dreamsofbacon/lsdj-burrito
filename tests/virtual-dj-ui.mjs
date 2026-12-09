@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Two virtual FM-1s on the DJ decks (emulator/virtual-decks.js): each deck's list starts one, it answers on its
+// deck, a crate cartridge (an LSDj and its songs) loads onto it (it starts again with that firmware), it plays its
+// song, and emptying the deck stops it. Needs the local roms/ (lsdj9_3_9.gb, singles.sav, jelly.sav: songs that play from their cursor), never published; no
+// device is touched. harness/rig/cdp_shot.ps1 -Page 'harness/rt_check.html?m=virtual-dj-ui&s=runVirtualDjUiTests'
+import {addToCrate, loadOnto} from '../lsdj/crate-ui.js';
+import {virtualDecks, virtualDeckLink, virtualDeckTime} from '../emulator/virtual-decks.js';
+
+const $ = s => document.querySelector(s);
+const assert = (v, message) => { if (!v) throw Error(message); };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, message, ms = 20000) {
+  for (const end = Date.now() + ms; Date.now() < end;) { if (await check()) return; await sleep(200); }
+  throw Error(message);
+}
+let step = '';
+export async function runVirtualDjUiTests() {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(Error(`stuck at: ${step} | ${$('#dj-root .dj-status')?.textContent || ''}`)), 300000); });
+  try { return await Promise.race([virtualDj(), limit]); } finally { clearTimeout(timer); }
+}
+async function virtualDj() {
+  $('#stage-mode [data-mode="dj"]').click(); await sleep(500);
+  const picks = [...document.querySelectorAll('#dj-root .dj-deck select')].filter(s => [...s.options].some(o => o.value.startsWith('vstart:')));
+  assert(picks.length === 2, `each deck offers a virtual FM-1: ${picks.length}`);
+  const said = []; new MutationObserver(() => said.push($('#dj-root .dj-status').textContent)).observe($('#dj-root .dj-status'), {childList: true, characterData: true, subtree: true});
+  const t0 = Date.now();
+  step = 'start two';
+  for (const [i, s] of picks.entries()) { s.value = `vstart:${i + 1}`; s.dispatchEvent(new Event('change')); }
+  await until(() => picks.every((s, i) => s.value === `fm1:virtual-dj-${i + 1}`), `both decks on their virtual FM-1: ${picks.map(s => s.value)} | ${said.filter(Boolean).join(' / ')}`, 90000);
+  const startS = ((Date.now() - t0) / 1000).toFixed(0);
+  assert(virtualDecks().length === 2 && virtualDecks().every(v => !v.info.title), 'both listed, waiting for an LSDj (nothing prepared in Install)');
+  assert(!picks[0].querySelector('option[value^="vstart:"]'), 'none left to start');
+  step = 'load cartridges';
+  const [rom, ...savs] = await Promise.all(['../roms/lsdj9_3_9.gb', '../roms/singles.sav', '../roms/jelly.sav'].map(async p => new Uint8Array(await (await fetch(p)).arrayBuffer())));
+  const times = [];
+  for (const i of [0, 1]) {
+    const item = await addToCrate({name: `virtual test ${i}`, rom, sav: savs[i]});
+    assert(item, 'in the crate');
+    const t = Date.now(); await loadOnto(item.id, i); times.push(((Date.now() - t) / 1000).toFixed(0));
+    const v = virtualDecks().find(x => x.n === i + 1);
+    assert(v && v.info.title && /FM-1_\d+/.test(v.info.firmware), `deck ${'AB'[i]}'s virtual FM-1 has an LSDj: ${JSON.stringify(v?.info)} | ${$('#dj-root .dj-status')?.textContent}`);
+    assert(picks[i].value === `fm1:virtual-dj-${i + 1}`, `deck ${'AB'[i]} kept it: ${picks[i].value}`);
+  }
+  step = 'plays';
+  await sleep(1500);
+  for (const b of document.querySelectorAll('#dj-root .dj-play')) b.click();   /* both PLAYs */
+  for (const n of [1, 2]) {
+    let last = null;
+    try { await until(async () => (last = await virtualDeckLink(`virtual-dj-${n}`).live().catch(e => ({error: e.message})))?.playing, '', 15000); }
+    catch { throw Error(`virtual FM-1 ${n} plays: LIVE ${JSON.stringify(last)} | ${$('#dj-root .dj-status')?.textContent} | plays: ${[...document.querySelectorAll('#dj-root .dj-play')].map(b => b.ariaLabel)} | ${[...document.querySelectorAll('#dj-root .dj-warn, #dj-root .warn')].map(e => e.textContent).join(' / ')}`); }
+  }
+  await sleep(3000);
+  /* both playing for 15 s: how close to real time, and the gaps in their sound (the deck screens drawn meanwhile) */
+  const keys = ['virtual-dj-1', 'virtual-dj-2'], at = keys.map(k => ({...virtualDeckTime(k)})), w0 = performance.now();
+  await sleep(15000);
+  const wall = performance.now() - w0;
+  const speed = keys.map((k, i) => { const t = virtualDeckTime(k); return `${((t.ms - at[i].ms) / wall * 100).toFixed(0)}% (${t.gaps - at[i].gaps} gaps)`; }).join(' / ');
+  const a = virtualDecks().find(v => v.n === 1);
+  step = 'empty';
+  picks[1].value = ''; picks[1].dispatchEvent(new Event('change'));
+  await until(() => virtualDecks().length === 1, 'deck B emptied: its virtual FM-1 stopped', 5000);
+  assert([...picks[1].options].some(o => o.value === 'vstart:2'), 'it can be started again');
+  picks[0].value = ''; picks[0].dispatchEvent(new Event('change'));
+  await until(() => virtualDecks().length === 0, 'both stopped', 5000);
+  return `PASS virtual FM-1s on the DJ decks: two started (${startS} s), a crate cartridge loaded onto each (${times.join(' / ')} s, LSDj ${a.info.title}), both playing: ${speed} of real time on ${navigator.hardwareConcurrency} threads, stopped when emptied`;
+}

@@ -87,7 +87,7 @@ const mixer = {id: store.get('dj-mixer', 'none'), inId: store.get('dj-mixer-in',
    plays: its LSDj's phrases, else the master) or 'master'. A deck with nothing kept takes the old shared choice. */
 const loadStartOn = i => { const v = store.get(`dj-start-on-${i}`, store.get('dj-start-on', 'chain')); return START_ON.some(s => s[0] === v) ? v : 'chain'; };
 const loadStartFrom = i => store.get(`dj-start-from-${i}`, store.get('dj-start-from', 'deck')) === 'master' ? 'master' : 'deck';
-const decks = [0, 1].map(i => ({i, key: '', kind: '', bpm: master.bpm, clock: null, live: null, fx: null, rv: null, base: null,
+const decks = [0, 1].map(i => ({i, key: '', kind: '', vstart: 0, bpm: master.bpm, clock: null, live: null, fx: null, rv: null, base: null,
   startOn: loadStartOn(i), startFrom: loadStartFrom(i),   /* Play's start, each deck's own (dj.js START_ON) */
   kill: 0, killOnBar: store.get('dj-killbar', '0') === '1', filter: 0, filterBy: 'fm1', throwBy: 'fm1', row: 0, cued: null, sendTimer: 0, ui: null,
   level: null, levelSent: 127, levelBusy: false, scr: null, scrLink: null, scrOk: true,
@@ -289,6 +289,7 @@ function deckClock(d) {
   return d.clock;
 }
 async function assign(d, value) {
+  const left = d.kind === 'fm1' ? d.key : '';
   if (d.hold) { clearTimeout(d.hold.timer); d.hold = null; }
   d.rejoin = null;
   cancelStart(d); d.clock?.stop(); d.clock?.close(); d.clock = null; d.startAt = 0; d.djNo = false;
@@ -302,6 +303,8 @@ async function assign(d, value) {
   d.level = null; d.levelSent = 127; d.scrOk = true; d.themeAt = 0; d.map = null; d.mapFrom = -1; d.mapFill = null; d.cued = null;
   paintDeck(d, null);
   if (value) { const [kind, ...k] = value.split(':'); d.kind = kind; d.key = k.join(':'); }
+  /* a virtual FM-1 no deck has now: stopped (its core free again) */
+  if (left && left !== d.key && !decks.some(x => x.key === left)) hooks.stopVirtual?.(left);
   if (d.kind && d.kind !== 'fm1') d.filterBy = d.throwBy = 'mixer';   /* only an FM-1 has effects of its own */
   if (d.kind === 'ab') abSpeed(d, 0);   /* a known start: normal speed */
   drawLabel(d); d.fxPanel?.rebuild();
@@ -1233,7 +1236,22 @@ function deckChoices() {
   const fm1Outs = new Set(hooks.devices().map(d => hooks.outputFor(d.key)?.id));
   const gear = mixerPorts().outs.filter(p => !fm1Outs.has(p.id) && p.id !== mixer.outId)
     .flatMap(p => [[`gear:${p.id}`, `${p.name} (MIDI)`], ...(djFuture.arduinoBoy ? [[`ab:${p.id}`, `${p.name} (ArduinoBoy)`]] : [])]);
-  return [['', 'Empty'], ...fm1s, ...gear];
+  /* a virtual FM-1 (the emulator, emulator/virtual-decks.js): started when chosen, stopped when no deck has it */
+  const virtual = (hooks.virtualChoices?.() || []).map(n => [`vstart:${n}`, `Virtual FM-1 ${n} (start it)`]);
+  return [['', 'Empty'], ...fm1s, ...virtual, ...gear];
+}
+async function startVirtualOn(d, n) {
+  const want = ++d.vstart;
+  say(`Deck ${NAMES[d.i]}: starting virtual FM-1 ${n}…`);
+  try {
+    await assign(d, '');
+    const key = await hooks.startVirtual(n);
+    if (want !== d.vstart || d.key) { if (!decks.some(x => x.key === key)) hooks.stopVirtual?.(key); return; }   /* (another choice meanwhile) */
+    await assign(d, `fm1:${key}`);
+    const title = hooks.devices().find(x => x.key === key)?.title;
+    say(`Deck ${NAMES[d.i]}: virtual FM-1 ${n} ` + (title ? `is running ${title} (the firmware prepared in Install).` :
+      'is ready: load a cartridge from the crate onto it (it starts with that LSDj).'));
+  } catch (e) { say(`Deck ${NAMES[d.i]}: ${e.message}`); draw(); }
 }
 /* a deck, laid out as a CDJ (index.html .dj-deck):
      the top: the display (the FM-1's screen or its song rows, unframed; the .sav and song: the picker's tooltip), its source buttons
@@ -1860,7 +1878,11 @@ export function mountDj(box) {
   statusEl = el('p', {className: 'hint dj-status', role: 'status'});
   const deckBox = d => {
     const chip = el('span', {className: 'dj-cart-chip', hidden: true});   /* the cartridge it holds (drawLabel) */
-    const pick = el('select', {onchange: () => { d.gone = null; void assign(d, pick.value); }});
+    const pick = el('select', {onchange: () => {
+      d.gone = null;
+      if (pick.value.startsWith('vstart:')) void startVirtualOn(d, Number(pick.value.slice(7)));
+      else { d.vstart++; void assign(d, pick.value); }
+    }});
     pick.setAttribute('aria-label', `Deck ${NAMES[d.i]}`);
     const body = el('div', {className: 'dj-deck-body'});
     const screen = el('canvas', {width: 160, height: 144, className: 'dj-screen', role: 'img', ariaLabel: `Deck ${NAMES[d.i]}: the FM-1's screen`});

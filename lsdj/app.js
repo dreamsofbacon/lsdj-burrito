@@ -27,6 +27,8 @@ import {initPresets, presetsShown, readPresetList} from './presets-ui.js';
 import {popOut, onPopChange, isOut, docs, seen, anyVisible, visibleWindow} from './popout.js';
 import {pressAgain} from './arm.js';
 import {startVirtual, virtualFirmware, mountVirtual, virtualPaused, pauseVirtual} from '../emulator/app.js';
+import {isVirtualDeck, virtualDecks, virtualDeckFree, virtualDeckSupported, virtualDeckLink, virtualDeckOutput, startVirtualDeck,
+  stopVirtualDeck, virtualDeckInstall, refreshVirtualDeck} from '../emulator/virtual-decks.js';
 
 /* by id or selector, in the page and in the panels' own windows (lsdj/popout.js) */
 const $ = id => { for (const d of docs()) { const el = d.getElementById(id); if (el) return el; } return null; };
@@ -1679,6 +1681,7 @@ void songsAutoConnect();
    small link of its own, as a game controller's). */
 function djLinkFor(key) {
   if (key == null) return null;
+  if (isVirtualDeck(key)) return virtualDeckLink(key);   /* a virtual FM-1 on a deck (emulator/virtual-decks.js): its own link */
   /* not while the page connects: a Link made now on that FM-1's input takes its replies from the one being connected
      (current is set only once INFO answers), and Connect said "did not answer" with the cable fine (Colin's Log) */
   if (connecting) return keepKey === key ? link : null;   /* (a link kept, not made again: no replies taken) */
@@ -1691,19 +1694,26 @@ function djLinkFor(key) {
   if (!l) { l = new Link(d.input, d.output); padLinks.set(d, l); }
   return l;
 }
+const djDevice = (key, label, info) => ({key, label: `${label}: ${info.title || 'no LSDj'}`, fw: info.firmware, title: info.title, crc: info.saveCrc,
+  presets: !!info.presets, fx98: !!info.fx98, virtual: isVirtualDeck(key)});
+/* the virtual FM-1s for the decks: started from a deck's list, stopped when no deck has it (dj-ui.js) */
+const virtualDeckChanged = message => { if (message) logEvent(message); djDevicesChanged(); };
 setDjHooks({
-  devices: () => devices.map(d => ({key: portKey(d), label: `FM-1 ${fm1No(d)}: ${d.info.title || 'no LSDj'}`, fw: d.info.firmware, title: d.info.title, crc: d.info.saveCrc,
-    presets: !!d.info.presets, fx98: !!d.info.fx98})),
+  devices: () => [...devices.map(d => djDevice(portKey(d), `FM-1 ${fm1No(d)}`, d.info)),
+    ...virtualDecks().map(v => djDevice(v.key, `Virtual FM-1 ${v.n}`, v.info))],
+  virtualChoices: () => virtualDeckSupported() && !installing() ? virtualDeckFree() : [],
+  startVirtual: n => startVirtualDeck(n, virtualDeckChanged),
+  stopVirtual: key => { if (isVirtualDeck(key)) stopVirtualDeck(key); },
   linkFor: djLinkFor,
-  liveSeen: (key, l) => noteSpeed(devices.find(d => portKey(d) === key), l),   /* (dev.24: a deck's FM-1's speed test) */
-  outputFor: key => devices.find(x => portKey(x) === key)?.output || null,
+  liveSeen: (key, l) => { if (!isVirtualDeck(key)) noteSpeed(devices.find(d => portKey(d) === key), l); },   /* (dev.24: a deck's FM-1's speed test) */
+  outputFor: key => isVirtualDeck(key) ? virtualDeckOutput(key) : devices.find(x => portKey(x) === key)?.output || null,
   access: () => ports?.access || null,
   takeClock: () => { if (syncMode !== 'off') { setSync('off'); drawSync('The DJ layout clocks the FM-1s now: Clock here is off.'); } },
   hearing: () => hearOn,
   hear: list => { djHear = list; syncHear(); },
   /* a deck's FM-1 screen: a mirror of its own on the deck's link, as Perform › Screen (paused there meanwhile) */
   screen: (key, l, canvas, onSupport) => {
-    const d = devices.find(x => portKey(x) === key);
+    const d = devices.find(x => portKey(x) === key) || virtualDecks().find(v => v.key === key);
     const fw = d ? firmwareNumber(d.info.firmware) : 0;
     if (fw && fw < 983) { onSupport(false); return null; }
     const m = new ScreenMirror(l, canvas, {every: 33, clock: visibleWindow, push: fw >= 990, onSupport,
@@ -1776,11 +1786,17 @@ setCrateHooks({
   readRom: async (key, pr) => romFromSlot(await crateLink(key).exportCartridge(pr)),
   sendSave: async (key, bytes, name, pr) => {
     const l = crateLink(key);
-    await backupFirst(l, devOf(key), {quickOnly: true});
+    if (!isVirtualDeck(key)) await backupFirst(l, devOf(key), {quickOnly: true});   /* (a virtual FM-1's songs are its own, for now) */
     await l.importSave(bytes, pr); rememberSav(key, name, crc32(bytes));
+    if (isVirtualDeck(key)) await refreshVirtualDeck(key);
   },
   info: key => crateLink(key).info(),
   cartInfo: key => crateLink(key).cartridgeInfo(),
+  isVirtual: isVirtualDeck,
+  virtualInstall: async (key, bytes, sav, name) => {
+    await virtualDeckInstall(key, bytes, sav);
+    if (sav) rememberSav(key, name, crc32(sav));
+  },
   volumeFull: async key => { try { await djLinkFor(key)?.volumeSet(127); } catch { /* older firmware, or gone: full at its next start */ } },
 }, {});
 /* ---------- Hear it here: the FM-1's USB sound on this computer (usb-audio.js; 0.9.98-dev.11 and newer) ----------

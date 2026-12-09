@@ -408,6 +408,17 @@ export async function loadOnto(id, i, slot = null) {
     }
     show('Preparing the firmware…');
     const pkg = await prepare(rom);
+    if (app.isVirtual?.(d.key)) {   /* a virtual FM-1: started again with this firmware, the songs in its flash */
+      dj.stop?.(i);
+      show(sav ? 'Starting it with this LSDj and its songs…' : 'Starting it with this LSDj…');
+      logEvent(`Deck ${d.name}: the virtual FM-1 starts again with "${item.name}" (${pkg.product}).`);
+      await app.virtualInstall(d.key, pkg.bytes, sav, label);
+      await dj.assign?.(i, d.key);   /* the deck reads it afresh: its effects, its song, its MIDI settings */
+      if (sav) loaded(d.key);
+      dj.songLoaded?.(i);
+      say(`Deck ${d.name} has "${label}" (virtual FM-1).`, 'ok');
+      return;
+    }
     const target = app.ports(d.key);
     if (!target) throw Error('That FM-1 went away. Nothing was installed.');
     /* the DJ's other ports (the mixer's, an outside master clock, other decks): never this deck's FM-1 itself. Windows
