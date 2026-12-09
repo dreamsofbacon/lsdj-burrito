@@ -21,7 +21,7 @@ const FILES = [
   'lsdj/template.json', 'lsdj/versions.json', 'lsdj/stock-samples.json', 'lsdj/fm1-lsdj-template.fwsc',
   'vendor/fm1ota.js', 'vendor/fm1pkg.js',
   'emulator/app.js', 'emulator/core.js', 'emulator/panel.js', 'emulator/face.js', 'emulator/save-flash.js', 'emulator/upstream.json',
-  'emulator/vendor/fonts/OFL.txt', 'emulator/vendor/LICENSE-fm1-emu.txt', 'emulator/vendor/LICENSE-three.txt', 'emulator/vendor/fm1-emu-usb.patch',
+  'emulator/vendor/fonts/OFL.txt', 'emulator/vendor/LICENSE-fm1-emu.txt', 'emulator/vendor/LICENSE-three.txt', 'emulator/vendor/fm1-emu-usb.patch', 'emulator/vendor/fm1-emu-core1.patch',
 ];
 /* kept the first time they are used, not at install: the virtual FM-1's 4 MB and the source archive, which most
    visits never open (tests/pwa.mjs: FILES and LATER together are the whole site) */

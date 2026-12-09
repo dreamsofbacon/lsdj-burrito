@@ -131,6 +131,9 @@ class Fm1Machine {
       return p;
     };
     const pkg = copy(m.package);
+    // LSDJ Burrito (local change, fm1-emu-core1.patch): CPU0 turns of 16384 instructions, and CPU1's idle-loop skip
+    // only for a loop with no store (firmware that waits so: 0.9.98-dev.49 on)
+    if (m.core1Fast && x.fm1_core1_mode) x.fm1_core1_mode(16384, 1);
     if (x.fm1_boot_fwsc(pkg, m.package.byteLength, 0, 0, m.mhz) !== 0) {
       throw new Error("not an FM-1 update package (or a DX7 bank it cannot use)");
     }

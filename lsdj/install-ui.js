@@ -35,7 +35,7 @@ function updateControls() {
 }
 export function getSelectedFirmware() {
   if (!firmwareBytes || preparing) throw new InstallError('Prepare firmware or select a .fwsc file in the installer first.');
-  return {bytes: firmwareBytes.slice(), name: fileName};
+  return {bytes: firmwareBytes.slice(), name: fileName, generated};   /* (generated: made here from this page's template) */
 }
 /* the DJ crate's install on one FM-1 (crate-ui.js; its key, as app.js portKey): Install waits for it too */
 let target = null;

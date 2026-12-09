@@ -15,7 +15,8 @@ let wasm, ui, panel, panelPromise, audio, node, gain, bootTimer;
    sound (8192 = 186 ms: on this PC 4096 still had a few gaps a minute, 2048 a few a second). machine: the port the page talks to it on (the Worker, or the "fm1" node's port). */
 const params = new URLSearchParams(location.search);
 const RING = Number(params.get('ring')) || 8192;
-let ENGINE = params.get('engine') === 'worklet' ? 'worklet' : 'worker';   /* (a Worker that cannot start: the audio thread from then on) */
+let ENGINE = params.get('engine') === 'worklet' ? 'worklet' : 'worker';
+const FAST = params.get('fast') !== '0';   /* (a Worker that cannot start: the audio thread from then on) */
 let worker = null, machine = null;
 let fileGeneration = 0;
 let generation = 0, phase = 'idle', file = null, current = null, front = true;   // flat (front) view by default
@@ -139,7 +140,7 @@ async function ensurePanel() {
   await panelPromise;
   draw();
 }
-async function start(bytes, name, {withUsb = false} = {}) {
+async function start(bytes, name, {withUsb = false, fast = false} = {}) {
   if (installing()) throw Error('Wait for the physical firmware installation to finish.');
   if (phase === 'loading') throw Error('The virtual FM-1 is already starting.');
   const checked = firmwareForEmulator(bytes);
@@ -164,7 +165,7 @@ async function start(bytes, name, {withUsb = false} = {}) {
       worker = new Worker(new URL('vendor/engine-worker.js', import.meta.url), {type: 'module'});
       worker.onerror = e => {
         if (seq !== generation) return;
-        if (phase === 'loading') { ENGINE = 'worklet'; phase = 'idle'; void start(bytes, name, {withUsb}).catch(fail); return; }   /* again, in the audio thread */
+        if (phase === 'loading') { ENGINE = 'worklet'; phase = 'idle'; void start(bytes, name, {withUsb, fast}).catch(fail); return; }   /* again, in the audio thread */
         fail(`The emulator's worker failed: ${e.message || 'it stopped'}`);
       };
       const ring = new MessageChannel();
@@ -211,9 +212,12 @@ async function start(bytes, name, {withUsb = false} = {}) {
       }
     };
     bootTimer = setTimeout(() => { if (seq === generation) fail('Firmware initialization timed out.'); }, 30000);
-    lastFirmware = {bytes: checked.bytes.slice(), name};
+    lastFirmware = {bytes: checked.bytes.slice(), name, fast};
     send({type: 'boot', seq, wasm, package: checked.bytes.buffer, mhz: Number($('emu-clock').value), jit: true,
-      flashPatch: songs ? saveRegion(songs) : undefined, usb});
+      flashPatch: songs ? saveRegion(songs) : undefined, usb,
+      /* firmware this page made from its own template (0.9.98-dev.49 on): CPU1 waits in a loop that only reads, so the
+         emulator may skip the wait (vendor/fm1-emu-core1.patch; ?fast=0 never) */
+      core1Fast: fast && FAST});
   } catch (error) { if (seq === generation) await stop(error.message, 'bad'); }
 }
 $('emu-file').onchange = e => {
@@ -233,7 +237,7 @@ $('emu-start').onclick = async () => {
   } catch (error) { say(error.message, 'bad'); }
 };
 $('emu-selected').onclick = async () => {
-  try { const selected = getSelectedFirmware(); await start(selected.bytes, selected.name); }
+  try { const selected = getSelectedFirmware(); await start(selected.bytes, selected.name, {fast: selected.generated}); }
   catch (error) { say(error.message, 'bad'); }
 };
 $('emu-stop').onclick = () => void stop();
@@ -297,7 +301,7 @@ $('emu-sav-file').onchange = async e => {
     songs = save; songsName = chosen.name;
     if (phase === 'running' || phase === 'paused') {
       if (!lastFirmware) return;
-      await start(lastFirmware.bytes, lastFirmware.name);
+      await start(lastFirmware.bytes, lastFirmware.name, {fast: lastFirmware.fast});
     } else say(`${chosen.name} will be loaded when the virtual FM-1 starts.`);
   } catch (error) { say(error.message, 'bad'); }
 };
@@ -361,7 +365,7 @@ export async function startVirtual() {
   if (!fw) throw Error('No firmware for the virtual FM-1 yet: prepare one in Install (or choose a .fwsc file in Try it).');
   const booted = new Promise((resolve, reject) => { bootedWait = {resolve, reject}; });
   booted.catch(() => {});
-  await start(fw.bytes, fw.name, {withUsb: true});
+  await start(fw.bytes, fw.name, {withUsb: true, fast: !!fw.generated || !!fw.fast});
   if (!usb) { bootedWait = null; throw Error('The virtual FM-1 was not restarted.'); }   /* the restart was cancelled */
   await booted;
   return {input: virtualIn, output: virtualOut};

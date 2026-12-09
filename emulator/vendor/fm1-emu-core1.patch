@@ -1,0 +1,254 @@
+--- a/crates/fm1-core/src/lib.rs
++++ b/crates/fm1-core/src/lib.rs
+@@ -308,6 +308,13 @@
+     /// code for core 1 (wasm) makes the runner's polling test itself when it comes back to the
+     /// stop pc, and runs on when something changed.
+     pub probe: [u32; 17],
++    /// The runner's probe counts stores (set before this core's JIT is made; fm1-soc's
++    /// `Soc::probe_stores`): compiled code then sets `probe_wrote` at each store to RAM. (LSDJ Burrito)
++    pub probe_stores: bool,
++    /// Set (to 1) by compiled code at each store to RAM while `probe_stores`; the runner clears it
++    /// with each probe. A lap back at the probe's pc and registers that stored something did work
++    /// there, in memory, so it is not polling with nothing to do. (u32: compiled code stores it.)
++    pub probe_wrote: u32,
+     /// Compile the checks for `stop_pc` / `stop_io` into this core's blocks (set before its
+     /// JIT is made; core 1's).
+     pub stop_checks: bool,
+@@ -810,6 +817,7 @@
+                     if self.wjit.is_none() {
+                         self.wjit = jit_wasm::Jit::new(self.profile).map(|mut j| {
+                             j.stops = self.stop_checks;
++                            j.stores = self.stop_checks && self.probe_stores;
+                             Box::new(j)
+                         });
+                     }
+--- a/crates/fm1-core/src/jit_wasm.rs
++++ b/crates/fm1-core/src/jit_wasm.rs
+@@ -66,6 +66,9 @@
+     /// compile the checks of a runner's stretch at each block's entry (`Cpu::stop_checks`:
+     /// core 1, whose runner probes for polling loops)
+     pub(crate) stops: bool,
++    /// compile the note of each store to RAM (`Cpu::probe_wrote`) and its test in the polling
++    /// check (`Cpu::probe_stores`; core 1 in its fast mode). (LSDJ Burrito)
++    pub(crate) stores: bool,
+     /// Direct-mapped by pc: (pc, function, start index, region), what `lookup` found there last.
+     /// Most regions end on a pc whose region is known, and `Cpu::run_fast` goes from region to
+     /// region through this without a round of its loop.
+@@ -83,7 +86,7 @@
+ 
+ impl Jit {
+     pub fn new(profile: bool) -> Option<Jit> {
+-        Some(Jit { state: Vec::new(), rinfo: Vec::new(), regions: 0, bytes: 0, profile, stops: false, cache: vec![(0, 0, 0, 0); CACHE].into_boxed_slice() })
++        Some(Jit { state: Vec::new(), rinfo: Vec::new(), regions: 0, bytes: 0, profile, stops: false, stores: false, cache: vec![(0, 0, 0, 0); CACHE].into_boxed_slice() })
+     }
+ 
+     fn at(&mut self, id: usize) -> &mut Entry {
+@@ -123,7 +126,7 @@
+     /// RAM blocks having just been found current. False: it could not be compiled.
+     pub(crate) fn install<B: Bus>(&mut self, blocks: &[(usize, u32, Vec<crate::BOp>)], mem: &JitMem, ver: u64) -> bool {
+         COMPILE_BUDGET.fetch_sub(1, Ordering::Relaxed);
+-        let m = compile::<B>(blocks, mem, self.stops);
++        let m = compile::<B>(blocks, mem, self.stops, self.stores);
+         let [r, w, o] = helpers::<B>(self.profile);
+         // SAFETY: a plain byte slice; the host copies it before returning
+         let f = unsafe { fm1_jit_compile(m.as_ptr(), m.len(), r, w, o) };
+@@ -442,6 +445,9 @@
+ fn off_probe(i: u32) -> u32 {
+     offset_of!(Cpu, probe) as u32 + 4 * i
+ }
++fn off_probe_wrote() -> u32 {
++    offset_of!(Cpu, probe_wrote) as u32
++}
+ fn off_stop_io() -> u32 {
+     offset_of!(Cpu, stop_io) as u32
+ }
+@@ -467,6 +473,8 @@
+     nest: u32,
+     /// the stretch's stop checks at each block's entry (`Jit::stops`)
+     stops: bool,
++    /// note each store to RAM in `Cpu::probe_wrote` (`Jit::stores`)
++    stores: bool,
+ }
+ 
+ impl Gen<'_> {
+@@ -822,6 +830,11 @@
+         self.mem_op(I32_LOAD8_U, 0, mem.ram_code as u32);
+         self.op(I32_EQZ);
+         self.if_();
++        if self.stores {
++            self.get(L_CPU);
++            self.i32c(1);
++            self.mem_op(I32_STORE, 2, off_probe_wrote());
++        }
+         self.get(L_OFF);
+         self.get(L_VAL);
+         match w {
+@@ -873,7 +886,7 @@
+     ]
+ }
+ 
+-fn compile<B: Bus>(blocks: &[(usize, u32, Vec<crate::BOp>)], mem: &JitMem, stops: bool) -> Vec<u8> {
++fn compile<B: Bus>(blocks: &[(usize, u32, Vec<crate::BOp>)], mem: &JitMem, stops: bool, stores: bool) -> Vec<u8> {
+     let n = blocks.len() as u32;
+     let mut g = Gen {
+         c: Vec::with_capacity(64 * blocks.iter().map(|b| b.2.len()).sum::<usize>()),
+@@ -885,6 +898,7 @@
+         n,
+         nest: 0,
+         stops,
++        stores,
+     };
+     // loop { block_{n-1} { .. block_0 { br_table cur } code_0 } code_1 .. } code_{n-1} }: a br
+     // to depth k from the innermost block lands on code_k; code_k reaches the loop through the
+@@ -956,6 +970,11 @@
+         g.ld_field(off_probe(16));
+         g.op(I32_EQ);
+         g.op(I32_AND);
++        if g.stores {
++            g.ld_field(off_probe_wrote());
++            g.op(I32_EQZ);
++            g.op(I32_AND);
++        }
+         g.if_();
+         g.exit_imm(pc0, 0);
+         g.end();
+@@ -1893,7 +1912,7 @@
+     }
+     for fast in ops {
+         let bop = crate::BOp { fast, len: 2, careful: false, pair_head: false, glue: false };
+-        let m = compile::<NoBus>(&[(0, 0x0200_0000, vec![bop])], &mem, false);
++        let m = compile::<NoBus>(&[(0, 0x0200_0000, vec![bop])], &mem, false, false);
+         let [r, w, o] = helpers::<NoBus>(false);
+         // SAFETY: a plain byte slice; the host copies it before returning
+         let f = unsafe { fm1_jit_compile(m.as_ptr(), m.len(), r, w, o) };
+@@ -1969,7 +1988,7 @@
+             let (b2, b3) = if op <= 6 { (a << 4 | op, d << 4 | b) } else { (op, d << 4 | a) };
+             bus.0 = [0; 16];
+             bus.0[..4].copy_from_slice(&[0x3f, 0xe5, b2, b3]);
+-            let m = compile::<NoBus>(&[(0, 0x0200_0000, vec![bop])], &mem, false);
++            let m = compile::<NoBus>(&[(0, 0x0200_0000, vec![bop])], &mem, false, false);
+             let [r, w, o] = helpers::<NoBus>(false);
+             // SAFETY: a plain byte slice; the host copies it before returning
+             let f = unsafe { fm1_jit_compile(m.as_ptr(), m.len(), r, w, o) };
+--- a/crates/fm1-soc/src/lib.rs
++++ b/crates/fm1-soc/src/lib.rs
+@@ -325,6 +325,12 @@
+     /// did nothing, and a core 1 that idles and feeds the watchdog each round, Bubba
+     /// Machine's, cost as much as a busy one).
+     pub cpu1_idle: bool,
++    /// core 1's fast mode (LSDJ Burrito; fm1-web's `fm1_core1_mode`): its polling probe counts
++    /// stores (`fm1_core::Cpu::probe_stores`), and cpu0's slice is `slice` instructions
++    pub probe_stores: bool,
++    pub slice: u32,
++    /// core 1 wrote through the bus since its runner's probe began (`Core1Bus`; with `probe_stores`)
++    pub core1_wrote: bool,
+     /// A fault on core 1 (an instruction it could not run: a jump into erased flash, COSMOS
+     /// 0.23's package has its core 1 entry in a hole of 0xFF) stops that core alone and cpu0
+     /// goes on, as the chip's would (felucca-bsp's `cpu2_fallback` is built for a core 1 that
+@@ -514,6 +520,9 @@
+             cpu1_release: false,
+             cpu1_released_once: false,
+             cpu1_idle: false,
++            probe_stores: false,
++            slice: crate::machine::SLICE,
++            core1_wrote: false,
+             cpu1_survives: false,
+             cpu1_fault: None,
+             audio_trace: std::env::var_os("FM1_AUDIO_TRACE").is_some(),
+--- a/crates/fm1-soc/src/machine.rs
++++ b/crates/fm1-soc/src/machine.rs
+@@ -45,14 +45,17 @@
+         self.soc.fetch32(a)
+     }
+     fn write8(&mut self, a: u32, v: u8) {
++        self.soc.core1_wrote = true;
+         self.soc.write8(a, v);
+         self.stop_at_reset();
+     }
+     fn write16(&mut self, a: u32, v: u16) {
++        self.soc.core1_wrote = true;
+         self.soc.write16(a, v);
+         self.stop_at_reset();
+     }
+     fn write32(&mut self, a: u32, v: u32) {
++        self.soc.core1_wrote = true;
+         self.soc.write32(a, v);
+         self.stop_at_reset();
+     }
+@@ -649,6 +652,8 @@
+     let probe = (c1.pc, c1.regs, c1.sp);
+     c1.probe[..16].copy_from_slice(&c1.regs);
+     c1.probe[16] = c1.sp;
++    c1.probe_wrote = 0;
++    soc.core1_wrote = false;
+     // (with FM1_STRICT's costs, an instruction that ran past the slice's end is owed from the next one)
+     let mut cycles = cycles;
+     if c1.cost_model {
+@@ -729,7 +734,9 @@
+         if soc.cpu1_idle {
+             break; // asleep (`Core1Bus::idle`)
+         }
+-        if c1.pc == probe.0 && c1.sp == probe.2 && c1.regs == probe.1 {
++        // (core 1's fast mode: and it stored nothing since the probe began)
++        let still = !soc.probe_stores || (c1.probe_wrote == 0 && !soc.core1_wrote);
++        if c1.pc == probe.0 && c1.sp == probe.2 && c1.regs == probe.1 && still {
+             break; // polling with nothing to do
+         }
+     }
+@@ -783,6 +790,7 @@
+             c.jit_on = jit_on;
+             // (FM1_STRICT costs core 1's instructions as core 0's)
+             c.cost_model = soc.xip_cache.is_some();
++            c.probe_stores = soc.probe_stores;
+             c
+         });
+         if cpu1.is_some() || done >= n {
+@@ -797,9 +805,10 @@
+         done = if ran < k { (done + ran).div_ceil(SOLO_CHUNK).saturating_mul(SOLO_CHUNK).min(n) } else { n };
+     }
+     let Some(c1) = cpu1.as_mut() else { return Ok(done) };
+-    soc.periph.room_cap = SLICE as u64;
++    let slice = soc.slice.max(1);
++    soc.periph.room_cap = slice as u64;
+     while done < n {
+-        let k = (n - done).min(SLICE);
++        let k = (n - done).min(slice);
+         let c0 = soc.periph.cycles;
+         let ran = if soc.core_paused(0) && !soc.reset_due() {
+             soc.advance(k as u64); // held by cpu1 (C0_CON bit 2): time runs on
+--- a/crates/fm1-web/src/lib.rs
++++ b/crates/fm1-web/src/lib.rs
+@@ -120,6 +120,7 @@
+         soc.periph.hz = mhz as u64 * 1_000_000;
+         soc.periph.skip_idle = true;
+         soc.lcd_timed = unsafe { LCD_TIMED };
++        (soc.slice, soc.probe_stores) = unsafe { CORE1_MODE };
+         soc.cpu1_survives = unsafe { CPU1_SURVIVES };
+         let mut cpu = Cpu::new(entry);
+         // (cpu1 follows cpu0's setting: run_dual)
+@@ -196,6 +197,8 @@
+ static mut AHEAD: u32 = 0;
+ /// `fm1_lcd_timed`: the next boot's `Soc::lcd_timed`
+ static mut LCD_TIMED: bool = false;
++/// core 1's fast mode from the next boot on (`fm1_core1_mode`): (slice, probe counts stores)
++static mut CORE1_MODE: (u32, bool) = (fm1_soc::machine::SLICE, false);
+ /// `fm1_cpu1_survives`: a fault on core 1 stops that core alone and cpu0 goes on (`Soc::cpu1_survives`)
+ static mut CPU1_SURVIVES: bool = false;
+ static mut OUT_L: [f32; 1024] = [0.0; 1024];
+@@ -305,6 +308,16 @@
+ 
+ /// The LCD's transfers take their time at the SPI clock, as on an FM-1 (`on` = 1; fm1_soc's
+ /// `Soc::lcd_timed`), from the next boot on. Off by default: they finish at once.
++/// (LSDJ Burrito) core 1's fast mode, from the next boot on: cpu0's slice (the cores' interleaving,
++/// `slice` instructions; 0 keeps the default) and, with `stores` 1, a polling probe that counts
++/// stores (a lap that wrote memory did work). For firmwares whose core 1 waits without storing
++/// (LSDJ Burrito 0.9.98-dev.49 on); others run as before with it off.
++#[no_mangle]
++pub extern "C" fn fm1_core1_mode(slice: u32, stores: u32) {
++    let slice = if slice == 0 { fm1_soc::machine::SLICE } else { slice };
++    unsafe { CORE1_MODE = (slice, stores != 0) };
++}
++
+ #[no_mangle]
+ pub extern "C" fn fm1_lcd_timed(on: u32) {
+     unsafe { LCD_TIMED = on != 0 };

@@ -3,9 +3,9 @@
     "repository": "https://github.com/joakimeriksson/fm1-emu",
     "sourceRevision": "1c6e80a816f07f350aa8abbbce5f040992b219f3",
     "license": "MIT",
-    "wasmSha256": "79b6d285c87b6f21383272722c8df49ddfdc277c2a3c21d6a43e60864c2af5b3",
-    "wasmProvenance": "Built here from upstream source at sourceRevision with fm1-emu-usb.patch (three exports for a USB cable to the page: fm1_usb_plug, fm1_usb_send, fm1_usb_take; fm1_soc::usb is upstream's), by web/build.sh with Rust 1.99.1, wasm32-unknown-unknown.",
-    "localChanges": "jit.js: upstream's at sourceRevision. machine.js: upstream's worklet.js processor body (Fm1Machine), its messages through post and its sample rate given, so it runs in the audio thread or in a Worker; its boot takes flashPatch (bytes written into the flash before it runs: an LSDj save) and usb (plugs the cable); messages \"usb\" (one MIDI message to the FM-1) and \"usb-out\" (what it sent). worklet.js: processor \"fm1\" runs a Fm1Machine in the audio thread (upstream's way); \"fm1-ring\" plays the sound of one running in a Worker (engine-worker.js, LSDJ Burrito's own: a core per virtual FM-1). The panel picture is drawn by emulator/face.js; fm1-emu's panel only says where its controls are."
+    "wasmSha256": "b179510c04fea7250c3e3a3fecaae1f1ac1309f647a7e45dd429d9decc815dfb",
+    "wasmProvenance": "Built here from upstream source at sourceRevision with fm1-emu-usb.patch (three exports for a USB cable to the page: fm1_usb_plug, fm1_usb_send, fm1_usb_take; fm1_soc::usb is upstream's), then fm1-emu-core1.patch (fm1_core1_mode(slice, stores): CPU0's turn length, and CPU1's idle-loop skip only for a loop that stores nothing, for firmware that waits so: LSDJ Burrito 0.9.98-dev.49 on; off, the emulator runs as upstream's), by web/build.sh with Rust 1.99.1, wasm32-unknown-unknown.",
+    "localChanges": "jit.js: upstream's at sourceRevision. machine.js: upstream's worklet.js processor body (Fm1Machine), its messages through post and its sample rate given, so it runs in the audio thread or in a Worker; its boot takes flashPatch (bytes written into the flash before it runs: an LSDj save) usb (plugs the cable) and core1Fast (fm1_core1_mode(16384, 1), for firmware made from the page's own template); messages \"usb\" (one MIDI message to the FM-1) and \"usb-out\" (what it sent). worklet.js: processor \"fm1\" runs a Fm1Machine in the audio thread (upstream's way); \"fm1-ring\" plays the sound of one running in a Worker (engine-worker.js, LSDJ Burrito's own: a core per virtual FM-1). The panel picture is drawn by emulator/face.js; fm1-emu's panel only says where its controls are."
   },
   "three": {
     "version": "0.180.0",
@@ -14,9 +14,9 @@
     "distribution": "https://cdn.jsdelivr.net/npm/three@0.180.0/"
   },
   "assets": {
-    "fm1_web.wasm": "79b6d285c87b6f21383272722c8df49ddfdc277c2a3c21d6a43e60864c2af5b3",
+    "fm1_web.wasm": "b179510c04fea7250c3e3a3fecaae1f1ac1309f647a7e45dd429d9decc815dfb",
     "worklet.js": "b93af9ce8efc0e8c650809017c660f77bf35e220f30e4298c3adaeb3293fad39",
-    "machine.js": "d694073887e82607057030a6d93e4d24a69d5ec2eb649dd17216108ee0bb77a1",
+    "machine.js": "11d7c1c0e9ca15984890611066dc079460ff555178fcfae045c4065cc6bc434f",
     "engine-worker.js": "b637cae153da86f28d16cb21aa6cd2454b555ad7b03f98fd59210dd4dc572319",
     "jit.js": "0ed468667f668f3c471038ce6ba5cb4ac10bff51cb05b3b459552210e5d531d1",
     "LICENSE-fm1-emu.txt": "de303af17a9bed9ac5ab105f33ef72b3aa5c658d30132d13609db45f7fc7f257",
@@ -24,7 +24,8 @@
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
     "LICENSE-three.txt": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
     "fonts/DotGothic16-subset.woff": "64f5bf21134bb81ed79b6ab1f65e0a8c75d55cfd68b08a2501e21e571a3cc61f",
-    "fm1-emu-usb.patch": "19aaf806def04866df0b26aaf1df4551660a636b5d20235ba6ff2b3880aed77d"
+    "fm1-emu-usb.patch": "19aaf806def04866df0b26aaf1df4551660a636b5d20235ba6ff2b3880aed77d",
+    "fm1-emu-core1.patch": "c20c35ada5aabe2b7d58b5b3eaedaa06d0c53a98a4546fdc95d8e5c355a92355"
   },
   "dotGothic16": {
     "license": "SIL OFL 1.1 (vendor/fonts/OFL.txt)",
