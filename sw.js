@@ -28,6 +28,7 @@ const FILES = [
 const LATER = [
   'lsdj/fm1-lsdj-template-source.zip', 'emulator/vendor/fonts/DotGothic16-subset.woff', 'emulator/vendor/fm1_web.wasm',
   'emulator/vendor/jit.js', 'emulator/vendor/three.core.min.js', 'emulator/vendor/three.module.min.js', 'emulator/vendor/worklet.js',
+  'emulator/vendor/machine.js', 'emulator/vendor/engine-worker.js',
 ];
 
 self.addEventListener('install', e => {

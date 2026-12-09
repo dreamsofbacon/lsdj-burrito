@@ -9,6 +9,14 @@ import {confirmSaveImport} from '../lsdj/save-file.js';
 const $ = id => document.getElementById(id);
 const say = (text, cls = 'hint') => { $('emu-status').textContent = text; $('emu-status').className = cls; };
 let wasm, ui, panel, panelPromise, audio, node, gain, bootTimer;
+/* Where the machine runs: 'worker' (default), a Worker of its own with only its sound in the audio thread (an
+   "fm1-ring" node: vendor/engine-worker.js), so several virtual FM-1s each get a core; 'worklet' (?engine=worklet),
+   upstream's way, the machine in the audio thread itself. ?ring=N: the frames held between a Worker and its
+   sound (8192 = 186 ms: on this PC 4096 still had a few gaps a minute, 2048 a few a second). machine: the port the page talks to it on (the Worker, or the "fm1" node's port). */
+const params = new URLSearchParams(location.search);
+const RING = Number(params.get('ring')) || 8192;
+let ENGINE = params.get('engine') === 'worklet' ? 'worklet' : 'worker';   /* (a Worker that cannot start: the audio thread from then on) */
+let worker = null, machine = null;
 let fileGeneration = 0;
 let generation = 0, phase = 'idle', file = null, current = null, front = true;   // flat (front) view by default
 let timing = null;
@@ -36,7 +44,7 @@ function virtualState(on) {
   if (was !== virtualIn.state) document.dispatchEvent(new CustomEvent('virtual-fm1', {detail: {connected: on}}));
 }
 const owners = new Map();
-const send = message => node?.port.postMessage(message);
+const send = message => machine?.postMessage(message);
 const lcdContext = $('emu-lcd').getContext('2d');
 const lcdImage = lcdContext.createImageData(240, 240);
 function draw(frame) {
@@ -105,6 +113,9 @@ async function closeMachine() {
   clearTimeout(bootTimer); releaseAll();
   virtualState(false); usb = false;
   send({type: 'cancel-boot'});
+  if (machine) machine.onmessage = null;
+  machine = null;
+  if (worker) { worker.terminate(); worker = null; }
   if (node) { node.port.onmessage = null; node.disconnect(); node.port.close(); node = null; }
   gain?.disconnect(); gain = null;
   const old = audio; audio = null;
@@ -145,9 +156,22 @@ async function start(bytes, name, {withUsb = false} = {}) {
     usb = withUsb;
     await ensurePanel();
     if (seq !== generation) return;
+    await context.audioWorklet.addModule(new URL('vendor/machine.js', import.meta.url));
     await context.audioWorklet.addModule(new URL('vendor/worklet.js', import.meta.url));
     if (seq !== generation) return;
-    node = new AudioWorkletNode(context, 'fm1', {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]});
+    node = new AudioWorkletNode(context, ENGINE === 'worker' ? 'fm1-ring' : 'fm1', {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]});
+    if (ENGINE === 'worker') {
+      worker = new Worker(new URL('vendor/engine-worker.js', import.meta.url), {type: 'module'});
+      worker.onerror = e => {
+        if (seq !== generation) return;
+        if (phase === 'loading') { ENGINE = 'worklet'; phase = 'idle'; void start(bytes, name, {withUsb}).catch(fail); return; }   /* again, in the audio thread */
+        fail(`The emulator's worker failed: ${e.message || 'it stopped'}`);
+      };
+      const ring = new MessageChannel();
+      worker.postMessage({type: 'ring', port: ring.port1, target: RING}, [ring.port1]);
+      node.port.postMessage({type: 'ring', port: ring.port2}, [ring.port2]);
+      machine = worker;
+    } else machine = node.port;
     gain = context.createGain(); gain.gain.value = Number($('emu-volume').value) / 100;
     node.connect(gain); gain.connect(context.destination);
     node.onprocessorerror = () => { if (seq === generation) fail('Audio/emulator processor failed. Stop and retry.'); };
@@ -156,7 +180,7 @@ async function start(bytes, name, {withUsb = false} = {}) {
     state = {keys: new Set(), enc: new Int32Array(7), pot: 900}; owners.clear(); draw();
     $('emu-stats').textContent = ''; delete $('emu-view').dataset.emulatedMs;
     timing = null;
-    node.port.onmessage = e => {
+    machine.onmessage = e => {
       const m = e.data;
       if (seq !== generation || m.seq !== seq) return;
       if (m.type === 'error') { fail(m.message); return; }
@@ -180,7 +204,7 @@ async function start(bytes, name, {withUsb = false} = {}) {
         if (now - timing.wall >= 1000) {
           const speed = Math.round((m.ms - timing.emulated) / (now - timing.wall) * 100);
           $('emu-stats').textContent = `${(m.ms / 1000).toFixed(1)} s emulated | ${speed}% real-time | ` +
-            `${m.short} short audio buffers | ${m.jit?.failed || 0} JIT fallbacks. ` +
+            `${m.short} short audio buffers${m.ringShort != null ? ` | ${m.ringShort} gaps in its sound` : ''} | ${m.jit?.failed || 0} JIT fallbacks. ` +
             (speed < 90 ? 'Below real-time: audio/timing may be inaccurate on this computer.' : '');
           timing = {wall: now, emulated: m.ms};
         }

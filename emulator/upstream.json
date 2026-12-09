@@ -5,7 +5,7 @@
     "license": "MIT",
     "wasmSha256": "79b6d285c87b6f21383272722c8df49ddfdc277c2a3c21d6a43e60864c2af5b3",
     "wasmProvenance": "Built here from upstream source at sourceRevision with fm1-emu-usb.patch (three exports for a USB cable to the page: fm1_usb_plug, fm1_usb_send, fm1_usb_take; fm1_soc::usb is upstream's), by web/build.sh with Rust 1.99.1, wasm32-unknown-unknown.",
-    "localChanges": "worklet.js and jit.js: upstream's at sourceRevision. worklet.js: boot takes flashPatch (bytes written into the flash before it runs: an LSDj save) and usb (plugs the cable); messages \"usb\" (one MIDI message to the FM-1) and \"usb-out\" (what it sent). The panel picture is drawn by emulator/face.js; fm1-emu's panel only says where its controls are."
+    "localChanges": "jit.js: upstream's at sourceRevision. machine.js: upstream's worklet.js processor body (Fm1Machine), its messages through post and its sample rate given, so it runs in the audio thread or in a Worker; its boot takes flashPatch (bytes written into the flash before it runs: an LSDj save) and usb (plugs the cable); messages \"usb\" (one MIDI message to the FM-1) and \"usb-out\" (what it sent). worklet.js: processor \"fm1\" runs a Fm1Machine in the audio thread (upstream's way); \"fm1-ring\" plays the sound of one running in a Worker (engine-worker.js, LSDJ Burrito's own: a core per virtual FM-1). The panel picture is drawn by emulator/face.js; fm1-emu's panel only says where its controls are."
   },
   "three": {
     "version": "0.180.0",
@@ -15,7 +15,9 @@
   },
   "assets": {
     "fm1_web.wasm": "79b6d285c87b6f21383272722c8df49ddfdc277c2a3c21d6a43e60864c2af5b3",
-    "worklet.js": "21e5f4cea423e368a665db59e0aeb2c1fe1df132e826e98c2f58ccad3dc72abf",
+    "worklet.js": "b93af9ce8efc0e8c650809017c660f77bf35e220f30e4298c3adaeb3293fad39",
+    "machine.js": "d694073887e82607057030a6d93e4d24a69d5ec2eb649dd17216108ee0bb77a1",
+    "engine-worker.js": "b637cae153da86f28d16cb21aa6cd2454b555ad7b03f98fd59210dd4dc572319",
     "jit.js": "0ed468667f668f3c471038ce6ba5cb4ac10bff51cb05b3b459552210e5d531d1",
     "LICENSE-fm1-emu.txt": "de303af17a9bed9ac5ab105f33ef72b3aa5c658d30132d13609db45f7fc7f257",
     "three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
