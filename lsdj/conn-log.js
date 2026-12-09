@@ -34,6 +34,9 @@ function logPageError(what, err) {
   const msg = String(err?.message || err || 'unknown').split('\n')[0].slice(0, 160);
   const at = String(err?.stack || '').split('\n').map(s => s.trim()).find(s => /^at |@/.test(s)) || '';
   const where = (at.match(/([\w.-]+\.m?js):(\d+)/) || []).slice(1, 3).join(':');
+  /* The browser's 'ResizeObserver loop completed with undelivered notifications' is a layout notice, not a fault:
+     nothing failed and nothing is lost (the DJ decks resizing as a virtual FM-1 starts). Leave it out of the Log. */
+  if (/^ResizeObserver loop/.test(msg)) return;
   const key = msg + where, t = Date.now();
   if (errCount >= 10 || t - (errSaid.get(key) ?? -Infinity) < 60000) return;
   errSaid.set(key, t); errCount++;
