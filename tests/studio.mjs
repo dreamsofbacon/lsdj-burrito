@@ -134,4 +134,17 @@ assert.deepEqual(autoSort(st, {songIds: ids40.slice(10, 30)}, CAP).map(c => c.fr
   const cg = dupGroups(c).map(g => g.songs.map(s => `${s.name}@${s.from}`).sort().join());
   assert.deepEqual(cg.sort(), ['ALPHA@a.lsdsng,BETA@b.lsdsng', 'BETA@b.lsdsng,BETA@b2.lsdsng'], `two groups, not one chain: ${cg}`);
 }
-console.log('PASS studio: carts by hand (order, kits, LSDj choice, lost kits), sort for me (named after the file), built carts; a card of 40 songs makes two cartridges with every sample, or says the first 32 fit; songs in more than one file (a file twice skipped, the same song or name grouped newest first, unsure dates, a renamed copy, copies forgotten)');
+/* (2026-12-09) a DJ crate cart opened back in Build: a cart made here is no source for songs, unless it is being edited
+   (the worker's 'allow': st.editable); each song file's songs said (out.files), a file in already: its songs (twin) */
+{
+  const e = newState();
+  setLibrary(e, [{id: 'made1', kind: 'rom', name: 'FRIDAY.gb', bytes: rom}], ['made1']);
+  assert.equal(studioView(e, {carts: []}, CAP).roms.length, 0, 'a cart made here: no source');
+  e.editable = new Set(['made1']);
+  assert.deepEqual(studioView(e, {carts: []}, CAP).roms.map(r => r.id), ['made1'], 'being edited: a source');
+  const o = await addFiles(e, [{name: 'set.sav', bytes: sav}]);
+  assert.deepEqual(o.files.map(f => [f.name, f.ids.length]), [['set.sav', 3]], 'its songs, by file');
+  const o2 = await addFiles(e, [{name: 'again.sav', bytes: sav}]);
+  assert.ok(o2.files[0].twin && o2.files[0].ids.join() === o.files[0].ids.join(), 'the same file again: the songs already in');
+}
+console.log('PASS studio: carts by hand (order, kits, LSDj choice, lost kits), sort for me (named after the file), built carts; a card of 40 songs makes two cartridges with every sample, or says the first 32 fit; songs in more than one file (a file twice skipped, the same song or name grouped newest first, unsure dates, a renamed copy, copies forgotten); a crate cart made here a source while it is edited; songs by file');

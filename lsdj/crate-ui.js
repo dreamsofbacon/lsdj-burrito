@@ -243,6 +243,37 @@ function exportAll() {
     (left.length ? ` Left out, no LSDj: ${left.join(', ')}. Press Choose its LSDj on them to include them.` : ''), left.length ? 'warn' : 'ok');
 }
 /* files no item uses any more, out of the library (saves and pictures: ROMs are shared with Sets) */
+/* ---- a cartridge's songs changed in Studio › Build (studio-ui.js, Colin 2026-12-09): opened there, made again, and
+   put back in its place here (the same card: its name, label, deck art and place in the crate) ---- */
+export function editInBuild(id) {
+  location.hash = '#studio';
+  document.dispatchEvent(new CustomEvent('studio-edit-cart', {detail: {id}}));
+}
+/* the crate's cards, for Build's "Edit one from the crate" */
+export const crateList = () => items.filter(i => i.rom && i.sav).map(i => ({id: i.id, name: i.name}));
+/* a card with its files' bytes -> {id, name, color, deck, rom, sav, img (bytes), imgSrc}, or null */
+export async function crateCart(id) {
+  await refreshFiles();
+  const i = items.find(x => x.id === id);
+  return i ? {id: i.id, name: i.name, color: i.color, deck: i.deck ?? null, rom: bytesOf(i.rom), sav: bytesOf(i.sav),
+    img: i.img ? bytesOf(i.img) : null, imgSrc: i.img ? files.get(i.img)?.src ?? null : null} : null;
+}
+/* a card made again: its LSDj and songs (and the name and label chosen in Build) in place of its old ones -> the item,
+   or null when it has gone from the crate */
+export async function replaceInCrate(id, {rom, sav, name = null, color = null, img, imgSrc = null, deck}) {
+  const was = items.find(i => i.id === id);
+  if (!was) return null;
+  const title = String(name || was.name).slice(0, 60);
+  const r = await addToLibrary('rom', `${title}.gb`, rom, {from: 'made'}), s = sav ? await addToLibrary('sav', `${title}.sav`, sav, {crc: crc32(sav)}) : null;
+  const p = img ? await addToLibrary('img', `${title}.jpg`, img, imgSrc ? {src: imgSrc} : {}) : null;
+  const before = items;
+  items = items.map(i => i.id !== id ? i : {...i, name: title, rom: r.id, sav: s?.id ?? null, color: color ?? i.color,
+    img: img === undefined ? i.img : p?.id ?? null, deck: deck === undefined ? i.deck : deck ?? null});
+  save(); await tidy(before); drawList(); dj.artChanged?.();
+  logEvent(`Crate: "${title}" made again in Studio › Build (its songs changed)`);
+  say(`${title}: its songs changed. Load it on a deck again to play the new ones.`, 'ok');
+  return items.find(i => i.id === id);
+}
 async function tidy(before) {
   /* (an LSDj the crate made smaller for a card's songs goes with its last card; your own LSDj files stay) */
   const madeRoms = [...new Set(before.map(i => i.rom).filter(Boolean))].filter(r => !items.some(i => i.rom === r) && files.get(r)?.from === 'made');
@@ -652,6 +683,7 @@ function popBody(item) {
   return [head, ...needs,
     el('div', {className: 'crate-pop-menu'},
       btn('Label and deck art…', () => togglePop(item.id, 'label'), {title: 'Its colour, artwork and deck art'}),
+      item.rom && item.sav ? btn('Change its songs in Build…', () => { closePop(); editInBuild(item.id); }, {title: 'Open it in Studio › Build: take songs out, drag others in, then Make it again to update this card'}) : null,
       item.rom ? btn(`Share (${BURRITO}, no LSDj)`, () => { closePop(); void shareCart(item); }, {title: 'One file to hand out: its songs, label, deck art and its own kits, without LSDj (whoever opens it uses their own)'}) : null,
       item.rom ? btn('Download with LSDj (.gb + .sav)', () => { closePop(); exportCart(item); }, {title: 'Its LSDj (.gb) and songs (.sav), the same name, in a .zip: for your own use'}) : null,
       btn('Take it out of the crate…', () => { asking = {id: item.id, remove: true}; drawList(); }, {className: 'crate-pop-remove', ariaLabel: `Remove ${item.name}`})),

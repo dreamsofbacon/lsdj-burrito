@@ -22,7 +22,7 @@ const loadDecks = async () => { try { deckList = (await deckTemplates()).map(f =
 import {cartFace} from './cart-face.js';
 import {FULL_LSDJ, buildSlot} from './lsdj-rom.js';
 import {kitSlots} from './lsdj-kit.js';
-import {addToCrate} from './crate-ui.js';
+import {addToCrate, crateCart, crateList, replaceInCrate} from './crate-ui.js';
 import {zipStore} from './zip.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null && k !== false)); return e; };
@@ -34,7 +34,9 @@ const WANTED = /\.(sav|lsdsng|lsdprj|gbc?|kit)$/i, DRAG = 'application/x-studio-
 const BUILT = 'cart-built';   /* the ids of LSDj files made here: never a source for matching songs (songs-ui.js reads it too) */
 const MODE = 'studio-full';   /* what a full card does, this viewer's choice: 'split' | 'new' */
 const BY = 'studio-by';   /* the song list: by file, by name (A to Z) or the newest file first, this viewer's choice */
-const SLOTS = 32, BLOCKS = 191, SHOWN = 8, ROWS_MAX = 400;
+const SORT = 'studio-sort';   /* new songs: 'manual' (left loose, placed by hand: Colin, 2026-12-09) | 'sort' (into cartridges) */
+const sortPref = () => store.get(SORT, 'manual') === 'sort' ? 'sort' : 'manual';
+const SLOTS = 32, BLOCKS = 191, ROWS_MAX = 400;
 const store = {get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* this visit */ } }};
 
 let root = null, capacity = 502016, viewSeq = 0, listening = false, ready = null;
@@ -69,13 +71,17 @@ function moveSongs(ids, cartId, beforeId = null) {
   for (const c of ui.carts) c.songIds = c.songIds.filter(x => !ids.includes(x));
   const c = cartId && cartOf(cartId);
   if (c) { const at = beforeId ? c.songIds.indexOf(beforeId) : -1; at < 0 ? c.songIds.push(...ids) : c.songIds.splice(at, 0, ...ids); }
-  ui.made = {};
 }
 function nudge(c, id, by) {
   const i = c.songIds.indexOf(id), j = i + by;
   if (i < 0 || j < 0 || j >= c.songIds.length) return;
-  [c.songIds[i], c.songIds[j]] = [c.songIds[j], c.songIds[i]]; ui.made = {};
+  [c.songIds[i], c.songIds[j]] = [c.songIds[j], c.songIds[i]];
 }
+/* what a card was made from: when it differs now (songs, their order, its LSDj, name, kit choices), what was made is
+   out of date and the card offers Make it again (its made cartridges no longer added, installed or downloaded) */
+const sigOf = c => JSON.stringify([c.songIds, c.lsdjId, cartTitle(c), ui.choices, ui.baseId, ui.mode]);
+const madeNow = c => { const m = c && ui.made[c.id]; return m && m.sig === sigOf(c) ? m : null; };
+const madeStale = c => { const m = c && ui.made[c.id]; return !!m && m.sig !== sigOf(c); };
 /* the name of a card made from another: "FRIDAY" -> "FRIDAY 2", "FRIDAY 2" -> "FRIDAY 3" */
 const nextName = n => { const m = /^(.*\S)\s+(\d+)$/.exec(n); return m ? `${m[1]} ${+m[2] + 1}` : `${n} 2`; };
 const uniqueName = n => { if (!n) return ''; const taken = new Set(ui.carts.map(c => c.name)); while (taken.has(n)) n = nextName(n); return n; };
@@ -128,10 +134,11 @@ async function sendLibrary() {
   const list = (await libraryFiles()).filter(f => f.kind === 'rom' || f.kind === 'kit').map(f => ({id: f.id, kind: f.kind, name: f.name, bytes: f.bytes, date: f.date ?? null}));
   await call('library', {files: list, built: built()});
 }
-/* files in: read in the worker, LSDj and .kit files kept for next time; new songs sorted into cards when nothing is
-   arranged yet (or sort: always, as for songs Songs & kits hands over). New songs that are also in another file are
-   asked about first (askDups): which copies to keep, then the sorting. */
-async function addFiles(list, {sort = false} = {}) {
+/* files in: read in the worker, LSDj and .kit files kept for next time; new songs left loose for you to place (or
+   sorted into cards: "Sort them into cartridges" chosen, or sort, as for songs Songs & kits hands over). New songs that
+   are also in another file are asked about first (askDups): which copies to keep, then the sorting. quiet: neither
+   (a DJ crate cartridge opened to edit, editCrateCart: it places its songs itself). -> the worker's answer */
+async function addFiles(list, {sort = false, quiet = false} = {}) {
   list = [...list].filter(f => WANTED.test(f.name));
   if (!list.length) return say('No songs, projects, saves, LSDj files or kits there.', 'warn');
   const before = new Set((ui.view?.songs ?? []).map(s => s.id));
@@ -142,10 +149,11 @@ async function addFiles(list, {sort = false} = {}) {
   for (const r of out.roms) await addToLibrary('rom', r.name, r.bytes, r.date ? {date: r.date} : {});   /* kept for next time: drop them once */
   for (const k of out.kits) await addToLibrary('kit', k.name, k.bytes, k.date ? {date: k.date} : {});
   if (out.roms.length || out.kits.length) await sendLibrary();
-  ui.busy = ''; ui.made = {};
+  ui.busy = '';
   await refresh();
   const fresh = (ui.view?.songs ?? []).filter(s => !before.has(s.id)).map(s => s.id);
-  const sortNow = fresh.length && (sort || !ui.carts.length) && ui.view.roms.length;
+  if (quiet) return out;
+  const sortNow = fresh.length && (sort || sortPref() === 'sort') && ui.view.roms.length;
   const groups = fresh.length ? await call('dups', {ids: fresh}) : [];
   let sorted = 0;
   if (groups.length) askDups(groups, sortNow ? fresh : ui.dups?.sortIds ?? null);
@@ -154,9 +162,10 @@ async function addFiles(list, {sort = false} = {}) {
     (groups.length ? `; ${plural(groups.length, 'song')} ${groups.length === 1 ? 'is' : 'are'} in more than one file: tick the copies to keep${sortNow ? ', then they are sorted into cartridges' : ''}` : '') +
     (sorted ? `; sorted into ${plural(sorted, 'cartridge')}: drag songs between them to change that` : '') +
     (fresh.length && !ui.view.roms.length ? '; now add the LSDj versions they were made with (.gb)' : '') +
-    (fresh.length && !sorted && !groups.length && ui.view.roms.length ? `; ${plural(fresh.length, 'song')} not in a cartridge yet` : '') +
+    (fresh.length && !sorted && !groups.length && ui.view.roms.length ? `; ${plural(fresh.length, 'song')} not in a cartridge yet: tick them and Put them in…, or drag them into a cartridge (New cartridge makes an empty one)` : '') +
     (out.skipped.length ? `. Skipped ${plural(out.skipped.length, 'file')}: ${out.skipped.slice(0, 4).map(s => `${s.name} (${s.why})`).join('; ')}${out.skipped.length > 4 ? '…' : ''}` : '') + '.',
     out.skipped.length ? 'warn' : 'ok');
+  return out;
 }
 
 /* ---- songs in more than one file: which copies to keep (the others leave Build; the files are not changed) ---- */
@@ -191,7 +200,7 @@ async function settleDups(keepAll) {
     for (const id of drop) ui.sel.delete(id);
     await call('forget', {ids: [...drop]});
   }
-  ui.made = {}; await refresh();
+  await refresh();
   const left = (d.sortIds ?? []).filter(id => !drop.has(id) && !cartOfSong(id));
   const sorted = left.length && ui.view.roms.length ? await sortLoose(left) : 0;
   say((drop.size ? `${drop.size} ${drop.size === 1 ? 'copy' : 'copies'} left Build (your files are not changed)` : 'Every copy kept') +
@@ -209,11 +218,10 @@ async function refresh() {
     for (const id of [...ui.sel]) if (!known.has(id)) ui.sel.delete(id);
     ui.view = v; ui.baseId = v.baseId;
     if (!spill()) break;
-    ui.made = {};
   }
   draw();
 }
-const change = f => guard(async () => { f(); ui.made = {}; await refresh(); });
+const change = f => guard(async () => { f(); await refresh(); });
 /* the loose songs (ids, else every one not in a card) planned into cards: as few as it takes, each with the LSDj that
    opens its songs, named after their file when they all came from one */
 async function sortLoose(ids = null) {
@@ -221,7 +229,7 @@ async function sortLoose(ids = null) {
   if (!loose.length) return 0;
   const plan = await call('autosort', {req: {songIds: loose, choices: ui.choices, baseId: ui.baseId}, capacity});
   for (const p of plan) newCart(p.songIds, p.lsdjId === ui.baseId ? null : p.lsdjId, {name: nameForSongs(p.songIds)});
-  ui.made = {}; await refresh();
+  await refresh();
   return plan.length;
 }
 function setMode(m) {
@@ -282,7 +290,16 @@ function intro(box) {
     el('li', {}, el('b', {textContent: 'Cartridges, sorted for you'}), el('span', {className: 'hint', textContent: 'Songs that share kits go together, every sample kept, in as many cartridges as it takes. Rearrange them, name them, then put them in the DJ crate, install one, or download .gb + .sav.'}))),
   el('p', {className: 'hint', textContent: 'Copies only: your files are not changed, and nothing leaves this browser.'}));
 }
-const madeParts = () => ui.carts.flatMap(c => ui.made[c.id]?.parts ?? []);
+/* new songs: left loose for you to put in cartridges (the default), or sorted into cartridges as they come in */
+function sortChoice() {
+  const opt = (v, text, title) => { const b = btn(text, () => { store.set(SORT, v); draw(); }, {className: 'studio-mode' + (sortPref() === v ? ' on' : ''), title});
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(sortPref() === v)); b.dataset.sort = v; return b; };
+  return el('div', {className: 'row studio-sortnew'}, el('span', {className: 'hint', textContent: 'New songs:'}),
+    el('div', {className: 'studio-modes', role: 'radiogroup', ariaLabel: 'New songs'},
+      opt('manual', 'Leave them for me to place', 'New songs wait in the Songs list: tick them and Put them in…, or drag them into a cartridge'),
+      opt('sort', 'Sort them into cartridges', 'New songs go into cartridges by themselves (songs that share kits together); move them after as you like')));
+}
+const madeParts = () => ui.carts.flatMap(c => madeNow(c)?.parts ?? []);   /* (made, and still what the card holds) */
 function steps(box) {
   const v = ui.view, roms = [...v.roms].sort((a, b) => b.version.localeCompare(a.version, undefined, {numeric: true})), songs = v.songs;
   const step = (done, n, title, ...kids) => el('li', {className: 'studio-step' + (done ? ' done' : ' now')},
@@ -297,19 +314,20 @@ function steps(box) {
   const cards = ui.carts.filter(c => c.songIds.length), byId = new Map(v.carts.map(p => [p.id, p]));
   const count = cards.reduce((n, c) => n + Math.max(1, byId.get(c.id)?.parts.length ?? 1), 0);
   const losing = cards.filter(c => byId.get(c.id) && !byId.get(c.id).fits).length, loose = songs.filter(s => !cartOfSong(s.id)).length;
-  const made = madeParts(), allMade = cards.length && cards.every(c => ui.made[c.id]);
+  const made = madeParts(), allMade = cards.length && cards.every(c => madeNow(c)), toMake = cards.filter(c => !madeNow(c));
   const fileCount = new Set(songs.map(s => s.from)).size, savs = new Set(songs.filter(s => /\.sav$/i.test(s.from)).map(s => s.from)).size;
   box.append(el('ol', {className: 'studio-steps'},
     step(roms.length, 1, 'Your LSDj versions', roms.length ? vers : el('p', {className: 'warn', textContent: 'None yet: add the LSDj versions your songs were made with.'}),
       el('div', {className: 'row'}, btn('Add LSDj (.gb)…', () => files.rom.click()),
         el('span', {className: 'hint', textContent: roms.length ? `Highlighted: builds the cartridges. ✓: the FM-1 knows it fully (${FULL_LSDJ}). Kept in this browser; remove them in Cartridges.` : 'Each version brings the kits its songs were made with.'}))),
     step(songs.length, 2, 'Your songs', el('div', {textContent: `${plural(songs.length, 'song')} from ${plural(fileCount, 'file')}` + (savs && savs !== fileCount ? ` (${plural(savs, 'save')})` : '')}),
+      sortChoice(),
       el('div', {className: 'row'}, btn('Add files…', () => files.pick.click()), btn('Add a folder…', () => files.folder.click()),
         btn('Start again', async () => { await call('clear'); Object.assign(ui, {carts: [], choices: {madeWith: {}, kitPick: {}}, made: {}, query: '', filter: 'all', sel: new Set(), groupOpen: new Map(), kitsOpen: null, labelOpen: null, ask: null, dups: null}); await refresh(); say(''); }, {className: 'studio-link'}))),
     step(allMade, 3, 'Make the cartridges',
       el('div', {textContent: !cards.length ? 'Put songs in a cartridge first.' : `${plural(count, 'cartridge')}${losing ? `; ${plural(losing, 'card')} can't keep every sample` : ', every sample kept'}${loose ? ` · ${loose} songs not in one` : ''}`}),
       el('div', {className: 'row'},
-        cards.length && !allMade ? btn(`Make all ${count}`, () => make(cards.map(c => c.id)), {className: 'primary', disabled: !roms.length}) : null,
+        cards.length && !allMade ? btn(toMake.length === cards.length ? `Make all ${count}` : `Make the ${plural(toMake.length, 'card')} not made yet`, () => make(toMake.map(c => c.id)), {className: 'primary', disabled: !roms.length}) : null,
         made.some(m => !m.added && m.fits) ? btn('Add them all to the crate', async () => { for (const m of made) if (!m.added && m.fits) await addOne(m); }, {className: allMade ? 'primary' : ''}) : null,
         made.length > 1 ? btn('Download all (.zip)', downloadAll) : null))));
 }
@@ -480,6 +498,8 @@ function slotItem(c, s, i, arrows) {
     li.append(btn('↑', () => change(() => nudge(c, s.id, -1)), {className: 'studio-arrow', ariaLabel: `Move ${s.name} up`, disabled: at === 0}),
       btn('↓', () => change(() => nudge(c, s.id, 1)), {className: 'studio-arrow', ariaLabel: `Move ${s.name} down`, disabled: at === c.songIds.length - 1}));
   }
+  /* out of the card, back to the loose songs (Colin, 2026-12-09) */
+  li.append(btn('✕', () => change(() => moveSongs([s.id], null)), {className: 'studio-arrow studio-out', title: `Take ${s.name} out (back to the loose songs)`, ariaLabel: `Take ${s.name} out of ${cartTitle(c)}`}));
   if (s.status === 'missing') li.classList.add('missing');
   return li;
 }
@@ -494,7 +514,9 @@ function madeRow(c, m, i, many) {
   const key = `${c.id}:${i}`, row = el('div', {className: 'studio-made'});
   for (const w of m.warnings) row.append(el('p', {className: 'warn', textContent: w}));
   row.append(el('div', {className: 'row'}, many ? el('b', {className: 'studio-made-name', textContent: `${m.title} · ${plural(m.songs.length, 'song')}`}) : null,
-    m.added ? el('span', {className: 'ok', textContent: 'In the crate.'}) : btn('Add to the DJ crate', () => addOne(m), {className: many ? '' : 'primary', disabled: !m.fits}),
+    m.added ? el('span', {className: 'ok', textContent: 'In the crate.'})
+      : btn(c.crateId && m.part === 0 ? 'Update it in the DJ crate' : 'Add to the DJ crate', () => addOne(m), {className: many ? '' : 'primary', disabled: !m.fits,
+        title: c.crateId && m.part === 0 ? 'In place of the crate card it came from: the same card, these songs' : ''}),
     btn('Install on the FM-1…', () => { ui.ask = ui.ask === key ? null : key; draw(); }, {disabled: !m.fits}),
     btn('Download .gb + .sav', () => { const n = safeName(m.title); download(zipStore([{name: `${n}.gb`, bytes: m.rom}, {name: `${n}.sav`, bytes: m.sav}]), `${n}.zip`, 'application/zip'); })));
   if (ui.ask === key) row.append(el('div', {className: 'studio-ask', role: 'group', ariaLabel: `Install ${m.title}`},
@@ -503,7 +525,7 @@ function madeRow(c, m, i, many) {
   return row;
 }
 function cartCard(c, p) {
-  const v = ui.view, lab = c.label, made = ui.made[c.id], title = cartTitle(c), byId = new Map(v.songs.map(s => [s.id, s]));
+  const v = ui.view, lab = c.label, made = madeNow(c), stale = madeStale(c), title = cartTitle(c), byId = new Map(v.songs.map(s => [s.id, s]));
   const parts = p?.parts ?? [], many = parts.length > 1, cap = Math.floor(capacity / 1024);
   /* (Colin, 2026-11-29) the one cartridge (cart-face.js) on the left, what it holds beside it */
   const card = el('section', {className: 'studio-cart' + (p && !p.fits ? ' unfit' : '') + (many ? ' many' : '')});
@@ -511,7 +533,7 @@ function cartCard(c, p) {
   paintLabel(card, lab.color);
   dropOn(card, c.id);
   const editing = ui.labelOpen === c.id;
-  const own = el('input', {type: 'text', className: 'crate-name cm-cartname', value: c.name, placeholder: `Cart ${ui.carts.indexOf(c) + 1}`, maxLength: 60, oninput: () => { c.name = own.value.trim(); ui.made = {}; }});
+  const own = el('input', {type: 'text', className: 'crate-name cm-cartname', value: c.name, placeholder: `Cart ${ui.carts.indexOf(c) + 1}`, maxLength: 60, oninput: () => { c.name = own.value.trim(); }});
   own.setAttribute('aria-label', `Cartridge ${ui.carts.indexOf(c) + 1} name`);
   own.onchange = () => draw();
   const withSel = el('select', {className: 'studio-lsdj', onchange: () => change(() => { c.lsdjId = withSel.value || null; })});
@@ -535,8 +557,10 @@ function cartCard(c, p) {
   const body = el('div', {className: 'studio-cart-body'});
   body.append(el('div', {className: 'studio-cart-head'}, withSel,
     many ? el('span', {className: 'studio-many', textContent: `makes ${parts.length} cartridges`}) : null,
+    ui.sel.size ? btn(`+ ticked (${ui.sel.size})`, () => change(() => moveSongs(inOrder(ui.sel), c.id)), {className: 'studio-addsel', title: `Put the ${plural(ui.sel.size, 'ticked song')} in ${title}`}) : null,
     btn('✕', () => change(() => { moveSongs([...c.songIds], null); ui.carts = ui.carts.filter(x => x !== c); }), {className: 'studio-x', ariaLabel: `Remove ${title} (its songs go back to the loose songs)`, title: 'Remove this cartridge: its songs go back to the loose songs'})));
   card.append(el('div', {className: 'studio-cart-face'}, face, editor), body);
+  if (c.crateId) body.append(el('p', {className: 'studio-fromcrate', textContent: 'From the DJ crate: take songs out (✕), drag others in, then Make it again to update it there.'}));
   if (p?.lsdj && !p.lsdj.full && c.songIds.length) body.append(el('p', {className: 'hint studio-small', textContent: `With LSDj ${p.lsdj.version} the DJ layout has no SYNC, play state or rows.`}));
   /* what it makes */
   if (parts.length === 1) {
@@ -549,18 +573,16 @@ function cartCard(c, p) {
         el('span', {className: 'hint', textContent: plural(x.kits, 'kit')}), el('span', {className: 'studio-bar'}, el('i', {style: `width:${Math.min(100, x.kib * 100 / cap)}%`})),
         el('span', {className: 'hint', textContent: `${x.kib}/${cap} KB`})))));
   }
-  /* its songs, in slot order (in each cartridge, when it makes several) */
+  /* its songs, in slot order (in each cartridge, when it makes several): every one, each with ↑ ↓ and ✕; then a line
+     to drop more on (the whole card takes them too) */
   const open = ui.showAll.has(c.id);
-  if (!c.songIds.length) body.append(el('p', {className: 'hint studio-empty', textContent: 'Drag songs here.'}));
-  else if (many) {
+  if (many) {
     if (open) parts.forEach((x, i) => body.append(el('h4', {className: 'studio-part-name', textContent: `${title} ${i + 1}`}),
       el('ol', {className: 'studio-slots'}, ...x.songIds.map((id, k) => byId.get(id) && slotItem(c, byId.get(id), k, false)))));
-  } else {
-    const ids = open ? c.songIds : c.songIds.slice(0, SHOWN);
-    body.append(el('ol', {className: 'studio-slots'}, ...ids.map((id, k) => byId.get(id) && slotItem(c, byId.get(id), k, open || c.songIds.length <= SHOWN))));
-  }
-  if (c.songIds.length > SHOWN || (many && c.songIds.length))
-    body.append(btn(open ? 'Show fewer' : many ? `Show the songs (${c.songIds.length})` : `Show all ${c.songIds.length} songs`, () => { open ? ui.showAll.delete(c.id) : ui.showAll.add(c.id); draw(); }, {className: 'studio-link'}));
+    body.append(btn(open ? 'Hide the songs' : `Show the songs (${c.songIds.length})`, () => { open ? ui.showAll.delete(c.id) : ui.showAll.add(c.id); draw(); }, {className: 'studio-link'}));
+  } else if (c.songIds.length) body.append(el('ol', {className: 'studio-slots'}, ...c.songIds.map((id, k) => byId.get(id) && slotItem(c, byId.get(id), k, true))));
+  const line = el('p', {className: 'studio-dropline', textContent: c.songIds.length ? 'Drop songs here to add them' : 'Drag songs here (or tick them and press + ticked)'});
+  dropOn(line, c.id); body.append(line);
   /* what's wrong with it */
   for (const id of c.songIds) {
     const s = byId.get(id);
@@ -574,7 +596,9 @@ function cartCard(c, p) {
   for (const s of p?.songs ?? []) if (s.tooNew) body.append(el('p', {className: 'warn studio-small', textContent: `${s.name} was saved by a newer LSDj than this one opens: choose a newer LSDj for this cartridge.`}));
   /* make it; then the crate, Install, or a download */
   const foot = el('div', {className: 'studio-cart-foot'});
-  if (made) {
+  if (stale && p && c.songIds.length) foot.append(el('p', {className: 'warn studio-small', textContent: c.crateId ? 'Changed since it was made: Make it again, then update it in the DJ crate.' : 'Changed since it was made: Make it again.'}),
+    btn(many ? `Make ${parts.length} cartridges again` : 'Make it again', () => make([c.id]), {className: 'primary', disabled: !p.lsdj}));
+  else if (made) {
     made.parts.forEach((m, i) => foot.append(madeRow(c, m, i, made.parts.length > 1)));
     if (made.parts.length > 1 && made.parts.some(m => !m.added && m.fits))
       foot.append(btn(`Add all ${made.parts.length} to the DJ crate`, async () => { for (const m of made.parts) if (!m.added && m.fits) await addOne(m); }, {className: 'primary'}));
@@ -582,17 +606,27 @@ function cartCard(c, p) {
   if (foot.childElementCount) body.append(foot);
   return card;
 }
+/* "Edit one from the crate": a DJ crate cartridge opened here to change its songs */
+function fromCrate() {
+  const list = crateList().filter(x => !ui.carts.some(c => c.crateId === x.id));
+  if (!list.length) return null;
+  const sel = el('select', {className: 'studio-fromcrate-pick', onchange: () => { const id = sel.value; sel.value = ''; if (id) guard(() => editCrateCart(id)); }},
+    new Option('Edit one from the crate…', ''), ...list.map(x => new Option(x.name, x.id)));
+  sel.setAttribute('aria-label', 'Open a DJ crate cartridge here to change its songs');
+  return sel;
+}
 function drawCarts(box) {
   const v = ui.view, loose = v.songs.filter(s => !cartOfSong(s.id)).length;
   const mode = (m, text) => { const b = btn(text, () => setMode(m), {className: 'studio-mode' + (ui.mode === m ? ' on' : '')}); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(ui.mode === m)); return b; };
   const group = el('div', {className: 'studio-modes', role: 'radiogroup', ariaLabel: 'When a cartridge is full'}, mode('split', 'It makes more cartridges'), mode('new', 'Start a new card'));
   box.append(el('div', {className: 'studio-carts-head'}, el('h3', {textContent: 'Cartridges'}),
     el('span', {className: 'hint', textContent: 'When one is full:'}), group,
-    el('span', {className: 'studio-carts-acts'}, btn('New cartridge', () => { newCart(); ui.made = {}; draw(); }),
+    el('span', {className: 'studio-carts-acts'}, btn('New cartridge', () => { newCart(); draw(); }),
       ui.carts.length ? btn('Random colours', () => {
         randomColors(); draw(); say(`Gave ${plural(ui.carts.length, 'cartridge')} random colours (their pictures stay).`, 'ok');
       }, {title: 'Every cartridge here a different random label colour, in place of the ones they have (their pictures stay)'}) : null,
-      loose && v.roms.length ? btn(`Sort the ${loose} loose songs for me`, async () => { const n = await sortLoose(); say(`Sorted into ${plural(n, 'cartridge')}.`, 'ok'); }) : null)));
+      loose && v.roms.length ? btn(`Sort the ${loose} loose songs for me`, async () => { const n = await sortLoose(); say(`Sorted into ${plural(n, 'cartridge')}.`, 'ok'); }) : null,
+      fromCrate())));
   if (!ui.carts.length) {
     box.append(el('p', {className: 'hint studio-empty', textContent: v.roms.length ? 'Drag songs here, or press Sort for me. Each cartridge is one LSDj holding only the kits its songs play, and a .sav with those songs.' : 'Add the LSDj versions your songs were made with: then the songs are sorted into cartridges.'}));
     return;
@@ -660,19 +694,48 @@ async function make(ids) {
   const out = await call('buildstudio', {ids, titles});
   ui.busy = '';
   for (const id of ids) delete ui.made[id];
-  for (const m of out) (ui.made[m.id] ??= {parts: []}).parts.push(m);
+  for (const m of out) (ui.made[m.id] ??= {parts: [], sig: sigOf(cartOf(m.id))}).parts.push(m);
   say(`${plural(out.length, 'cartridge')} made: add ${out.length > 1 ? 'them' : 'it'} to the DJ crate, install ${out.length > 1 ? 'one' : 'it'} on the FM-1, or download.`, 'ok'); draw();
 }
 async function markBuilt(m) {
   const id = await hashOf(m.rom);
   store.set(BUILT, JSON.stringify([...new Set([...built(), id])].slice(-500)));
 }
+/* to the DJ crate: a new card, or (the card came from the crate, or went to it before) in place of that crate card,
+   keeping its place there; a card that now makes several: the others as new crate cards */
 async function addOne(m) {
   const c = cartOf(m.id), lab = c?.label ?? {};
   await markBuilt(m);
-  await addToCrate({name: m.title, rom: m.rom, sav: m.sav, color: lab.color || 'grey', img: lab.img || null, imgSrc: lab.src || null, deck: lab.deck || null, from: 'made'});
+  const label = {color: lab.color || 'grey', img: lab.img || null, imgSrc: lab.src || null, deck: lab.deck || null};
+  const replaced = c?.crateId && m.part === 0 ? await replaceInCrate(c.crateId, {rom: m.rom, sav: m.sav, name: m.title, ...label}) : null;
+  if (!replaced) {
+    const it = await addToCrate({name: m.title, rom: m.rom, sav: m.sav, ...label, from: 'made'});
+    if (c && m.part === 0 && it) c.crateId = it.id;   /* (made again later: it replaces this one) */
+  }
   m.added = true; await sendLibrary();
-  say([`${m.title} is in the DJ crate: load it onto a deck in `, el('a', {href: '#live-sec', textContent: 'Perform › DJ'}), '.'], 'ok'); draw();
+  say([replaced ? `${m.title} is updated in the DJ crate (the same card, these songs): load it onto a deck again in ` : `${m.title} is in the DJ crate: load it onto a deck in `,
+    el('a', {href: '#live-sec', textContent: 'Perform › DJ'}), '.'], 'ok'); draw();
+}
+/* a DJ crate cartridge opened here to change its songs (crate-ui.js editInBuild, or Edit one from the crate): its
+   .sav's songs in a card of their own, first, with its name and label, built with its own LSDj (a cart made here is
+   no source for songs, so it is allowed for this: the worker's 'allow'); Make it again puts it back in its place */
+async function editCrateCart(id) {
+  const was = ui.carts.find(c => c.crateId === id);
+  if (was) { draw(); root.querySelector(`.studio-cart[data-id="${CSS.escape(was.id)}"]`)?.scrollIntoView({block: 'nearest'}); return say(`${cartTitle(was)} is open here already.`, 'ok'); }
+  const x = await crateCart(id);
+  if (!x?.rom || !x.sav) return say('That cartridge has no LSDj or songs in this browser to change.', 'warn');
+  const base = safeName(x.name);
+  const out = await addFiles([new File([x.sav], `${base}.sav`), new File([x.rom], `${base}.gb`)], {quiet: true});
+  const ids = out?.files.find(f => f.name === `${base}.sav`)?.ids ?? [], romId = out?.roms[0]?.id ?? null;
+  if (!ids.length) return say(`${x.name}: no songs found in it.`, 'warn');
+  if (romId) await call('allow', {ids: [romId]});
+  for (const c of ui.carts) c.songIds = c.songIds.filter(s => !ids.includes(s));   /* (its songs in this card only) */
+  const c = newCart(ids, romId, {at: 0, name: x.name, color: x.color || 'grey'});
+  c.crateId = id;
+  Object.assign(c.label, {img: x.img, src: x.imgSrc, deck: x.deck, url: x.img ? URL.createObjectURL(new Blob([x.img], {type: 'image/jpeg'})) : null});
+  await refresh();
+  root.querySelector(`.studio-cart[data-id="${CSS.escape(c.id)}"]`)?.scrollIntoView({block: 'nearest'});
+  say(`${x.name} is open here: take songs out (✕), drag others in, then Make it again and Update it in the DJ crate.`, 'ok');
 }
 /* to Install with every kit ticked; its songs follow by themselves once the FM-1 reports that LSDj (songs-ui.js) */
 async function install(m) {
@@ -704,6 +767,8 @@ export async function mountStudio(box) {
     /* Songs & kits: a save that is full, and the songs that didn't fit it: all of them into cartridges here (also
        when handed over while the Studio is still starting) */
     document.addEventListener('studio-import', e => void guard(async () => { location.hash = '#studio'; await ready; await addFiles(e.detail.files, {sort: true}); }));
+    /* the DJ crate: a cartridge's songs to change (crate-ui.js editInBuild) */
+    document.addEventListener('studio-edit-cart', e => void guard(async () => { await ready; await editCrateCart(e.detail.id); }));
   }
   await was;
   try { await mount(box); } finally { started(); }

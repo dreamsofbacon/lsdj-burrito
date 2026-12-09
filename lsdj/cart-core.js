@@ -22,7 +22,8 @@ export const newState = () => ({songs: [], libRoms: [], fileRoms: [], kitFiles: 
 export async function checkRoms(st) {
   for (const r of [...st.libRoms, ...st.fileRoms]) if (!st.full.has(r.id)) st.full.set(r.id, [1, 3].includes((await findProfile(r.rom).catch(() => null))?.profile));
 }
-const roms = st => { const m = new Map(); for (const r of [...st.libRoms, ...st.fileRoms]) if (!st.built.has(r.id)) m.set(r.id, r); return [...m.values()]; };
+/* (a cart made here is no source for songs, unless it is being edited: a DJ crate cart opened back in Build, st.editable) */
+const roms = st => { const m = new Map(); for (const r of [...st.libRoms, ...st.fileRoms]) if (!st.built.has(r.id) || st.editable?.has(r.id)) m.set(r.id, r); return [...m.values()]; };
 const romEntry = (id, name, rom, date = null) => ({id, name, rom, date, slots: kitSlots(rom), version: S.lsdjVersion(rom), format: S.lsdjFormat(rom)});
 
 /* this browser's LSDj and .kit files ([{id, kind, name, bytes}]); built: the ids of carts made here (not sources) */
@@ -36,15 +37,18 @@ export function setLibrary(st, files, built = []) {
    in the library), kits (same), skipped: [{name, why}]}. A song file already here (the same bytes, under any name) is
    skipped. Each song keeps its file's date and a key (its bytes' hash: the same song in another file, dupGroups). */
 export async function addFiles(st, files) {
-  const out = {songs: 0, roms: [], kits: [], skipped: []};
+  const out = {songs: 0, roms: [], kits: [], skipped: [], files: []};   /* files: [{name, ids}] each song file's songs (in order) */
   for (const {name, bytes, date = null} of files) {
-    const ext = (/\.[^.]+$/.exec(name)?.[0] ?? '').toLowerCase(), group = `f${st.seq++}`;
-    const add = async s => { const key = await sha(s.song); st.songs.push({id: `${group}:${st.songs.length}`, group, from: name, date, key, ...s}); out.songs++; };
+    const ext = (/\.[^.]+$/.exec(name)?.[0] ?? '').toLowerCase(), group = `f${st.seq++}`, ids = [];
+    const add = async s => { const key = await sha(s.song), id = `${group}:${st.songs.length}`; st.songs.push({id, group, from: name, date, key, ...s}); ids.push(id); out.songs++; };
     try {
       const isSav = ext !== '.lsdprj' && ext !== '.lsdsng' && (ext === '.sav' || savBody(bytes).length === SAV_SIZE);
       if (ext === '.lsdprj' || ext === '.lsdsng' || isSav) {
         const fileKey = await sha(isSav ? savBody(bytes) : bytes), twin = st.fileKeys.get(fileKey);
-        if (twin && st.songs.some(x => x.group === twin.group)) { out.skipped.push({name, why: twin.name === name ? 'added already' : `the same file as ${twin.name}`}); continue; }
+        if (twin && st.songs.some(x => x.group === twin.group)) {
+          out.skipped.push({name, why: twin.name === name ? 'added already' : `the same file as ${twin.name}`});
+          out.files.push({name, ids: st.songs.filter(x => x.group === twin.group).map(x => x.id), twin: true}); continue;
+        }
         st.fileKeys.set(fileKey, {group, name});
       }
       if (ext === '.lsdprj') {
@@ -74,6 +78,7 @@ export async function addFiles(st, files) {
         st.fileRoms.push(r); out.roms.push({id: r.id, name, bytes, date});
       } else out.skipped.push({name, why: 'not a song, project, save, LSDj or kit'});
     } catch (e) { out.skipped.push({name, why: e.message}); }
+    if (ids.length) out.files.push({name, ids});
   }
   await checkRoms(st);
   return out;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The Cartridge Studio in the browser (lsdj/studio-ui.js and its worker), with made-up files only: run in a fresh local
-// preview (rt_check.html?m=studio-ui&s=runStudioUiTests,runStudioFullSaveTests,runStudioDupTests).
+// preview (rt_check.html?m=studio-ui&s=runStudioUiTests,runStudioFullSaveTests,runStudioDupTests,runStudioCrateEditTests).
 // runStudioUiTests: files go in through the picker as a person's would; the songs are sorted into a card named after
 // their save, a song dragged into another card, moved back out and in with its menu, reordered, several ticked and
 // moved at once, a missing kit left silent, both cards made and added to the crate; then 40 songs in one card: it
@@ -25,11 +25,12 @@ const savOf = (prefix, list) => buildSav(blank(), list[0], list.map((s, i) => ({
 const fresh = async () => {
   assert(['localhost', '127.0.0.1'].includes(location.hostname), 'Use a fresh local preview, never a real device');
   await clearLibrary();
-  try { for (const k of ['cart-built', 'dj-crate', 'studio-full', 'studio-by']) localStorage.removeItem(k); } catch {}
+  try { for (const k of ['cart-built', 'dj-crate', 'studio-full', 'studio-by', 'studio-sort']) localStorage.removeItem(k); } catch {}
 };
 
 export async function runStudioDupTests() {
   await fresh();
+  localStorage.setItem('studio-sort', 'sort');   /* (New songs: Sort them into cartridges) */
   const box = Object.assign(document.createElement('div'), {id: 'studio'}); document.body.append(box);
   await mountStudio(box);
   const JAN = new Date(2026, 0, 12, 10).getTime(), MAR = new Date(2026, 2, 3, 10).getTime(), APR = new Date(2026, 3, 1, 10).getTime();
@@ -126,9 +127,17 @@ export async function runStudioUiTests() {
   const sA = song([{ins: 0, k1: 0}], [0x10, 0x20]), sB = song([{ins: 0, k1: 1}], [0x30]), sLost = song([{ins: 0, k1: 6}], [0x10]);
   const sav = buildSav(blank(), sA, [{slot: 0, name: 'ALPHASNG', song: sA}, {slot: 1, name: 'BRAVOSNG', song: sB}, {slot: 2, name: 'LOSTSNG', song: sLost}], 0);
   pickFiles([['v939.gb', rom], ['v920.gb', rom2], ['set.sav', sav], ['readme.txt', new Uint8Array(4)]]);
+  /* (2026-12-09) new songs wait for you to place them: none sorted, the status says how */
+  await until(() => studioState().view?.songs.length === 3 && /not in a cartridge yet/.test(status()), () => `three songs, left loose: ${status()}`);
+  assert(!cards().length && /Put them in…, or drag them into a cartridge/.test(status()), () => `not sorted, said how to place them: ${cards().length}; ${status()}`);
+  assert(buttons('Leave them for me to place')[0]?.getAttribute('aria-checked') === 'true', 'New songs: left for you, the default');
+  /* Sort them into cartridges: kept; then the loose ones sorted with the button */
+  buttons('Sort them into cartridges')[0].click();
+  await until(() => localStorage.getItem('studio-sort') === 'sort' && buttons('Sort them into cartridges')[0].getAttribute('aria-checked') === 'true', 'sorting chosen, kept');
+  buttons(/^Sort the 3 loose songs for me$/)[0].click();
   await until(() => cards().length === 1 && names(cards()[0]).split(',').length === 3, () => `three songs sorted into a card: ${cards().map(names)}; ${status()}`);
   assert(box.querySelectorAll('.studio-ver').length === 2, 'both LSDj versions in step 1');
-  assert(/sorted into 1 cartridge/.test(status()), `said it sorted them: ${status()}`);
+  assert(/sorted into 1 cartridge/i.test(status()), `said it sorted them: ${status()}`);
   assert(cards()[0].querySelector('.cm-cartname').value === 'SET', `the card is named after its save: ${cards()[0].querySelector('.cm-cartname').value}`);
   assert(/kit missing/.test(row('LOSTSNG').textContent), 'LOSTSNG: its kit is missing');
   assert(/isn't in your LSDj files/.test(cards()[0].textContent), 'the card says LOSTSNG is missing a kit');
@@ -197,6 +206,29 @@ export async function runStudioUiTests() {
   await until(() => /is in the DJ crate/.test(status()) && box.querySelector('.studio-status a[href="#live-sec"]') && [...box.querySelectorAll('.studio-cart .ok')].filter(x => x.textContent === 'In the crate.').length === 2, () => `added: ${status()}`, 15000);
   assert(loadItems(localStorage.getItem('dj-crate')).length === 2, () => 'two cards in the crate: ' + (localStorage.getItem('dj-crate') || '').slice(0, 300));
 
+  /* (2026-12-09) made cards changed by hand: ✕ takes a song out; + ticked puts it in another card; each then says
+     Make it again, and its update goes in place of its crate card (no new one) */
+  const crateNow = () => loadItems(localStorage.getItem('dj-crate'));
+  const before = crateNow().map(i => `${i.id}:${i.name}:${i.sav}`);
+  const set2 = cardOf('ALPHASNG');
+  set2.querySelector('button[aria-label^="Take ALPHASNG out"]').click();
+  await until(() => !cardOf('ALPHASNG') && /not in a cartridge/.test(row('ALPHASNG').textContent), 'ALPHASNG taken out with ✕');
+  await until(() => buttons('Make it again').length === 1 && /Changed since it was made/.test(cardOf('BRAVOSNG').textContent), 'that card: Make it again');
+  assert(!buttons('Download .gb + .sav').some(b => cardOf('BRAVOSNG').contains(b)), 'out of date: no download of the old one');
+  buttons('Untick all')[0]?.click(); await until(() => !box.querySelector('.studio-selbar'), 'none ticked');
+  row('ALPHASNG').querySelector('input[type=checkbox]').click();
+  await until(() => buttons('+ ticked (1)').length === 2, 'each card offers + ticked');
+  buttons('+ ticked (1)').find(b => cardOf('LOSTSNG').contains(b)).click();
+  await until(() => names(cardOf('LOSTSNG')) === 'LOSTSNG,ALPHASNG' && buttons('Make it again').length === 2, () => `ALPHASNG into the other card, both to make again: ${names(cardOf('LOSTSNG'))}`);
+  assert(box.querySelectorAll('.studio-dropline').length === 2, 'a line to drop songs on in each card');
+  buttons(/^Make all 2$/)[0].click();
+  await until(() => buttons('Update it in the DJ crate').length === 2, 'made again: each updates its crate card', 15000);
+  for (const b of buttons('Update it in the DJ crate')) { b.click(); await until(() => /updated in the DJ crate/.test(status()), () => `updated: ${status()}`); }
+  await until(() => [...box.querySelectorAll('.studio-cart .ok')].filter(x => x.textContent === 'In the crate.').length === 2, 'both in the crate again');
+  const after = crateNow();
+  assert(after.length === 2 && after.map(i => i.id).join() === before.map(x => x.split(':')[0]).join(), () => `the same two crate cards: ${before} -> ${after.map(i => i.id)}`);
+  assert(after.every((i, k) => i.sav !== before[k].split(':')[2]), 'each with its new songs');
+
   /* 40 songs in one card: two cartridges, every sample kept; or, Start a new card: the 8 past 32 in a card of their own */
   buttons('Start again')[0].click();
   await until(() => !box.querySelector('.studio-cart') && /Drop everything here/.test(box.textContent), 'started again');
@@ -248,4 +280,69 @@ export async function runStudioFullSaveTests() {
   crate.remove();
   await clearLibrary();
   return "PASS Songs & kits, a full save: the 3 songs that did not fit offered to Build, which puts all 35 into two cartridges; the DJ crate's Make carts in Build opens Build";
+}
+
+/* runStudioCrateEditTests (2026-12-09, Colin: "once a cart is made, I want the ability to remove and drag and drop
+   songs into them"): a DJ crate cartridge's ⋯ › Change its songs in Build… opens it in Build as a card of its own
+   (its name, colour, songs); a song taken out (✕), another dragged in; Make it again, Update it in the DJ crate: the
+   same crate card (its id, name, colour, place) now holds the new songs, and no other card was added */
+export async function runStudioCrateEditTests() {
+  await fresh();
+  const {addToCrate} = await import('../lsdj/crate-ui.js');
+  const {libraryFiles} = await import('../lsdj/kit-library.js');
+  const {parseSav} = await import('../lsdj/lsdj-sav.js');
+  const box = Object.assign(document.createElement('div'), {id: 'studio'}); document.body.append(box);
+  await mountStudio(box);
+  const crate = document.createElement('div'); crate.className = 'dj-crate'; document.body.append(crate);
+  await mountCrate(crate);
+  const status = () => box.querySelector('.studio-status').textContent;
+  const buttons = (t, within = box) => [...within.querySelectorAll('button')].filter(b => typeof t === 'string' ? b.textContent === t : t.test(b.textContent));
+  const cards = () => [...box.querySelectorAll('.studio-cart')];
+  const names = card => [...card.querySelectorAll('.studio-slotsong b.mono')].map(b => b.textContent).join();
+  const row = n => [...box.querySelectorAll('.studio-song')].find(r => r.querySelector('b.mono')?.textContent === n);
+
+  const sA = song([{ins: 0, k1: 0}], [0x10, 0x20]), sB = song([{ins: 0, k1: 1}], [0x30]), sC = song([{ins: 0, k1: 0}], [0x40, 0x41]);
+  const rom = lsdj('9.3.9', [KA, KB]);
+  const sav = buildSav(blank(), sA, [{slot: 0, name: 'OPENER', song: sA}, {slot: 1, name: 'CLOSER', song: sB}], 0);
+  const crateNow = () => loadItems(localStorage.getItem('dj-crate'));
+  const it = await addToCrate({name: 'FRIDAY SET', rom, sav, color: 'teal'});
+  assert(it, 'a card in the crate');
+  const had = crateNow().length - 1;   /* (the crate keeps cards from earlier tests) */
+
+  /* the crate card's ⋯: Change its songs in Build… */
+  const cc = await (async () => { for (let i = 0; i < 100; i++) { const c = [...crate.querySelectorAll('.crate-cart')].find(x => x.dataset.id === it.id); if (c) return c; await sleep(50); } })();
+  cc.querySelector('[data-pop=more]').click();
+  const change = buttons('Change its songs in Build…', crate.querySelector('.crate-popover'))[0];
+  assert(change, 'the ⋯ panel offers Change its songs in Build…');
+  change.click();
+  await until(() => location.hash === '#studio' && cards().length === 1 && names(cards()[0]) === 'OPENER,CLOSER', () => `open in Build: ${cards().map(names)}; ${status()}`, 15000);
+  const card = cards()[0];
+  assert(card.querySelector('.cm-cartname').value === 'FRIDAY SET' && card.dataset.color === 'teal', () => `its name and colour: ${card.querySelector('.cm-cartname').value} ${card.dataset.color}`);
+  assert(/From the DJ crate/.test(card.textContent), 'says it came from the crate');
+
+  /* CLOSER out; a new song dragged in */
+  card.querySelector('button[aria-label^="Take CLOSER out"]').click();
+  await until(() => names(cards()[0]) === 'OPENER', () => `CLOSER out: ${names(cards()[0])}`);
+  const dt = new DataTransfer(); dt.items.add(new File([writeLsdsng({name: 'ENCORE', version: 1, song: sC})], 'encore.lsdsng'));
+  const input = box.querySelector('input[type=file]:not([webkitdirectory])'); input.files = dt.files; input.dispatchEvent(new Event('change'));
+  await until(() => row('ENCORE'), 'ENCORE added (left loose)');
+  assert(names(cards()[0]) === 'OPENER', 'a new song is not sorted into the card by itself');
+  const drag = (el, type, data) => el.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data}));
+  const t = new DataTransfer(), line = cards()[0].querySelector('.studio-dropline');
+  drag(row('ENCORE'), 'dragstart', t); drag(line, 'dragover', t); drag(line, 'drop', t);
+  await until(() => names(cards()[0]) === 'OPENER,ENCORE', () => `ENCORE dropped in: ${names(cards()[0])}`);
+
+  /* made; its update in place of the crate card */
+  buttons(/^Make this cartridge$/)[0].click();
+  await until(() => buttons('Update it in the DJ crate').length === 1, 'made: Update it in the DJ crate', 15000);
+  buttons('Update it in the DJ crate')[0].click();
+  await until(() => /updated in the DJ crate/.test(status()), () => `updated: ${status()}`, 15000);
+  const list = crateNow(), mine = list.find(i => i.id === it.id);
+  assert(list.length === had + 1 && mine?.name === 'FRIDAY SET' && mine.color === 'teal' && list.at(-1) === mine, () => `the same crate card, nothing added: ${had} -> ${list.length}; ${JSON.stringify(mine)}`);
+  const f = (await libraryFiles()).find(x => x.id === mine.sav);
+  const songsNow = parseSav(f.bytes.slice()).songs.map(x => x.name).join();
+  assert(songsNow === 'OPENER,ENCORE', () => `its new songs: ${songsNow}`);
+  crate.remove();
+  await clearLibrary();
+  return 'PASS a DJ crate cartridge changed in Build: ⋯ Change its songs in Build… opens it as a card (its name, colour, songs, From the DJ crate); a song out with ✕, a new one left loose then dropped in; made again and updated in place (the same crate card, the new songs)';
 }

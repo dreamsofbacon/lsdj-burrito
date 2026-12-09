@@ -11,6 +11,7 @@ self.onmessage = async ({data: {id, type, ...m}}) => {
     if (type === 'library') { setLibrary(st, m.files, m.built); await checkRoms(st); }
     else if (type === 'add') result = await addFiles(st, m.files);
     else if (type === 'dups') result = dupGroups(st, m.ids);
+    else if (type === 'allow') st.editable = new Set([...(st.editable ?? []), ...m.ids]);   /* a made cart's LSDj, opened back to edit: a source again */
     else if (type === 'forget') forget(st, m.ids);
     else if (type === 'studio') result = studioView(st, m.req, m.capacity);
     else if (type === 'autosort') result = autoSort(st, m.req, m.capacity);
