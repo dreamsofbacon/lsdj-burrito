@@ -350,7 +350,10 @@ export const SETTINGS = [
   {key: 'selectKey', bits: [4, 2], name: 'Extra Select key', choices: ['Off', 'F#5', 'D#5']},
   {key: 'meter', bits: [6, 1], name: 'CPU meter', choices: ['Off', 'On']},
   {key: 'theme', bits: [7, 3], hi: [12, 15, 16, 17], name: 'Theme', choices: THEMES},   // hi: where the value's bits 3, 4, 5, 6 go
-  {key: 'popup', bits: [13, 2], name: 'Pop-up time (effects panel, messages)', choices: ['1.5 s', '3 s', '5 s', '10 s']}];
+  {key: 'popup', bits: [13, 2], name: 'Pop-up time (effects panel, messages)', choices: ['1.5 s', '3 s', '5 s', '10 s']},
+  /* 0.9.98-dev.48 (INFO output): the speaker and the headphone jack share one output, so they go together */
+  {key: 'output', bits: [18, 2], name: 'Output', choices: ["Jack + USB (the page's volume and DJ crossfader set the jack too)",
+    'Jack only, at the MASTER knob (the page never turns it down; USB silent)', 'USB only (jack and speaker silent)']}];
    // (bits 10-11: Bluetooth until FM-1_993)
 /* The MIDI options (firmware/lsdj_midi.h, one word with 'M' on top; save-store record 16). */
 const CH16 = Array.from({length: 16}, (_, i) => `Channel ${i + 1}`);

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {Hear, pickInput, isInput} from '../lsdj/usb-audio.js';
 import {infoFrom} from '../lsdj/link.js';
-import {FEATURES, unpackFeatures, packFeatures} from '../lsdj/fx-model.js';
+import {FEATURES, unpackFeatures, packFeatures, SETTINGS, unpackSettings, packSettings} from '../lsdj/fx-model.js';
 
 const inp = (deviceId, label) => ({kind: 'audioinput', deviceId, label});
 const one = inp('a', 'Microphone (Felucca)'), two = inp('b', 'Microphone (2- Felucca)'), mic = inp('m', 'Microphone (Realtek)');
@@ -113,4 +113,11 @@ assert.equal(unpackFeatures((0x460001CE | 1 << 23) >>> 0).usbAudio, 1);
 const info = flags => infoFrom(new Uint8Array([1, ...new Array(33).fill(0), flags, 0, 0, 0, 0]));
 assert.ok(info(64).usbVol && !info(32).usbVol);
 
-console.log('PASS usb audio: every input listed, chosen per FM-1 and kept, a guess only from the name, raw, gains at once, start / stop, status, click unlock, permission refused; USB AUDIO switch and INFO flag');
+/* OUTPUT (0.9.98-dev.48): settings bits 18-19, Jack + USB by default (older words read so); INFO flags bit 7 */
+assert.deepEqual(SETTINGS.find(x => x.key === 'output').bits, [18, 2]);
+assert.equal(unpackSettings(0x5A002000).output, 0);
+assert.equal(packSettings({...unpackSettings(0x5A002000), output: 2}), (0x5A002000 | 2 << 18) >>> 0);
+assert.equal(unpackSettings((0x5A002000 | 1 << 18) >>> 0).output, 1);
+assert.ok(info(128).output && !info(64).output);
+
+console.log('PASS usb audio: every input listed, chosen per FM-1 and kept, a guess only from the name, raw, gains at once, start / stop, status, click unlock, permission refused; USB AUDIO switch and INFO flag; OUTPUT setting and its flag');

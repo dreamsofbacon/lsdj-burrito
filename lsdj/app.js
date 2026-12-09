@@ -38,6 +38,7 @@ const say = (id, text, cls = 'hint') => {
 let hasPresets = false;   // the FM-1 in use has presets (INFO, 0.9.98-dev.6)
 let fx98 = false;   // the FM-1 in use takes the 0.9.98 effect choices (INFO; fx-model.js choicesFor)
 let hasUsbVol = false;   // the FM-1 in use has the USB audio level switch (INFO, 0.9.98-dev.15)
+let hasOutput = false;   // ... and the OUTPUT setting (INFO, 0.9.98-dev.48)
 const hear = new Hear(globalThis, {   // Hear it here (below): the FM-1's USB sound on this computer; its input kept per MIDI port
   get: port => { try { return localStorage.getItem('lsdj-burrito-hear-in:' + port); } catch { return null; } },
   set: (port, id) => { try { if (id) localStorage.setItem('lsdj-burrito-hear-in:' + port, id); else localStorage.removeItem('lsdj-burrito-hear-in:' + port); } catch { /* this visit only */ } }});
@@ -96,7 +97,7 @@ async function connectOnce(input, output, how, fast) {
   try {
     const info = await link.info();
     if (info.protocol !== 1) throw new LinkError(`This page speaks link version 1; the FM-1 speaks ${info.protocol}. Update the page or the firmware.`);
-    fwId = info.firmware; fwNum = firmwareNumber(info.firmware); hasPresets = info.presets; fx98 = !!info.fx98; hasUsbVol = !!info.usbVol;
+    fwId = info.firmware; fwNum = firmwareNumber(info.firmware); hasPresets = info.presets; fx98 = !!info.fx98; hasUsbVol = !!info.usbVol; hasOutput = !!info.output;
     muteOk = fwNum >= 977;   // MUTE_SET: FM-1_977 and newer
     say('device', (virtual ? `Connected to the virtual FM-1 (the emulator on this page, not a device): ` : `Connected over ${how}: `) +
       `${info.firmware} running ${info.title || 'a game'}` + (info.liveKnown ? '' : ` (live data needs ${FULL_LSDJ})`), 'ok');
@@ -2016,7 +2017,7 @@ function selects(box, list, obj) {
 }
 function buildSettings() {
   const box = $('settings-form'); box.replaceChildren();
-  selects(box, SETTINGS, settings);
+  selects(box, SETTINGS.filter(s => s.key !== 'output' || hasOutput), settings);
   if (features) {   // FX panel colours (FM-1_979: FX THEME) right under Theme, as on the FM-1 (SETTINGS / DISPLAY)
     const tmp = document.createElement('div'), theme = box.querySelector('select[data-key="theme"]')?.parentElement;
     selects(tmp, FEATURES.filter(f => f.key === 'fxTheme'), features);
