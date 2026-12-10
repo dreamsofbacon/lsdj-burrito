@@ -405,6 +405,10 @@ export function packSettings(o) {
 
 /* The feature switches (firmware/lsdj_feat.h: SETTINGS / FX+LIGHTS, one word with 'F' on top;
    save-store record 23, FM-1_979 and newer). */
+/* 0.9.98-dev.51 (INFO rate60): the FM-1 draws only what changed, so SCREEN RATE's choices are the most it draws, AUTO
+   aiming for every frame (fewer while CPU1 is busy, the sound first) */
+export const SCREEN_RATE_60 = {name: 'FM-1 screen: pictures a second at most (it draws only what changed; fewer while the sound needs CPU1)',
+  choices: ['Auto (up to 60, fewer when busy)', '30', '20', '10']};
 export const FEATURES = [
   {key: 'pageWrap', bits: [0, 1], name: 'FX pages: SELECT goes round', choices: ['Off (stops at the first and last)', 'On']},
   {key: 'greyMuted', bits: [1, 1], name: 'Muted channel: FX panel grey', choices: ['Off', 'On'], def: 1},
