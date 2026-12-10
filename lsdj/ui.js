@@ -30,7 +30,7 @@ function route() {
   TABS.forEach(t => { $(t).hidden = t !== tab; });
   document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   /* Perform: the live controls as one 16:9 screen, the site's header folded away */
-  document.body.classList.toggle('perform', view === 'device' && tab === 'live-sec' && connected);
+  document.body.classList.toggle('perform', view === 'device' && tab === 'live-sec' && (connected || document.body.classList.contains('dj')));   /* (DJ: no FM-1 needed) */
   if (id !== 'connect' || !connected) window.scrollTo({top: 0});
 }
 /* Full screen (for the stage); Esc or the button again leaves it */
@@ -46,6 +46,7 @@ if (fullBtn) {
   });
 }
 window.addEventListener('hashchange', route);
+document.addEventListener('stage-mode', () => route());   /* lsdj/app.js: Effects | Compact | DJ */
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
 
 /* ---------- connection ---------- */

@@ -20,7 +20,18 @@ export async function runVirtualDjUiTests() {
   try { return await Promise.race([virtualDj(), limit]); } finally { clearTimeout(timer); }
 }
 async function virtualDj() {
-  $('#stage-mode [data-mode="dj"]').click(); await sleep(500);
+  /* no FM-1 here (no MIDI at all): My FM-1's "DJ without an FM-1" opens Perform in the DJ layout, usable */
+  step = 'no FM-1';
+  assert(!document.body.classList.contains('connected'), 'no FM-1 connected');
+  location.hash = '#connect'; $('#stage-mode [data-mode="fx"]').click(); await sleep(200);
+  assert(getComputedStyle($('#live-sec')).display === 'none', 'Effects without an FM-1: Perform hidden');
+  const entry = $('#dj-nodev');
+  assert(entry && entry.offsetParent, 'My FM-1 offers DJ without an FM-1');
+  entry.click(); await sleep(500);
+  assert(location.hash === '#live-sec' && document.body.classList.contains('dj'), `DJ chosen: ${location.hash} ${document.body.className}`);
+  assert(getComputedStyle($('#live-sec')).display !== 'none' && $('#live-sec').getAttribute('aria-disabled') === 'false', 'Perform shown and usable');
+  assert(document.body.classList.contains('perform') && $('#pan-dj').offsetHeight > 100, 'the DJ stage shows');
+  assert(getComputedStyle($('#stage-mode')).pointerEvents !== 'none', 'its controls take clicks');
   const picks = [...document.querySelectorAll('#dj-root .dj-deck select')].filter(s => [...s.options].some(o => o.value.startsWith('vstart:')));
   assert(picks.length === 2, `each deck offers a virtual FM-1: ${picks.length}`);
   const said = []; new MutationObserver(() => said.push($('#dj-root .dj-status').textContent)).observe($('#dj-root .dj-status'), {childList: true, characterData: true, subtree: true});

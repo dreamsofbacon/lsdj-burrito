@@ -48,10 +48,14 @@ let hearOn = false, hearVol = 1, djHear = [], hearReady = false;
 /* Hear it here is put away for now (2026-11-19): shown only with ?hear in the address, for trying it */
 const HEAR_SHOWN = (() => { try { return new URLSearchParams(location.search).has('hear'); } catch { return false; } })();
 const enable = on => {
-  ['live-sec', 'songs-sec', 'theme-sec', 'settings-sec'].forEach(id => $(id).setAttribute('aria-disabled', on ? 'false' : 'true'));
+  ['songs-sec', 'theme-sec', 'settings-sec'].forEach(id => $(id).setAttribute('aria-disabled', on ? 'false' : 'true'));
+  liveOpen(on);
   presetsShown(on && hasPresets);
   document.dispatchEvent(new CustomEvent('device-state', {detail: {connected: on}}));   // lsdj/ui.js: layout
 };
+/* Perform: on with an FM-1, and in the DJ layout without one (its decks take virtual FM-1s, Colin 2026-12-10) */
+const liveOpen = (on = connected) =>
+  $('live-sec').setAttribute('aria-disabled', on || document.body.classList.contains('dj') ? 'false' : 'true');
 
 let midi = null;   // the MIDI options (null: firmware without them)
 let features = null;   // the feature switches, SETTINGS / FX+LIGHTS (null: firmware before FM-1_979)
@@ -1862,6 +1866,8 @@ function setStageMode(m) {
   try { localStorage.setItem('lsdj-burrito-stage', shown); } catch { /* this visit only */ }
   document.body.classList.toggle('dj', stageMode === 'dj');
   document.body.classList.toggle('fxgrid', fxGrid);
+  liveOpen();
+  document.dispatchEvent(new CustomEvent('stage-mode'));   // lsdj/ui.js: layout (DJ shows without an FM-1)
   buildGrid(); refresh();
   $$('#stage-mode [data-mode]').forEach(b => { const on = b.dataset.mode === shown; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
   djShown(stageMode === 'dj');
@@ -1869,7 +1875,11 @@ function setStageMode(m) {
   queueFit();
 }
 $$('#stage-mode [data-mode]').forEach(b => { b.onclick = () => setStageMode(b.dataset.mode); });
+/* Perform with no FM-1 plugged in: the DJ layout, the one that works without one (virtual FM-1s) */
+const djIfNone = () => { if (location.hash === '#live-sec' && !connected && !djHeld && stageMode !== 'dj') setStageMode('dj'); };
+window.addEventListener('hashchange', djIfNone);
 setStageMode(fxGrid ? 'grid' : stageMode);
+djIfNone();
 /* The three exports (each its own file): songs, the installed LSDj (read back from the FM-1:
    FM-1_974 and newer web-installed builds), the effects setup. Nothing is written to the FM-1. */
 async function songsFile() {

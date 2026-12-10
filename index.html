@@ -111,7 +111,10 @@ details .hint,details p{font-size:13px;color:var(--muted)}
 .tabs a.on{color:var(--ink);border-bottom-color:var(--accent)}
 body.connected #connect{padding:10px 16px}
 body.connected #connect .connect-help,body.connected #connect h2{display:none}
-body:not(.connected) .needs-device{display:none}
+body.connected #dj-nodev{display:none}
+body:not(.connected) .needs-device:not(.dj-ok){display:none}
+/* Perform › DJ works with no FM-1 plugged in (virtual FM-1s on the decks): only it shows then */
+body:not(.connected):not(.dj) .dj-ok,body:not(.connected) .tabs a:not([data-tab=live-sec]){display:none}
 body.connected #connect-btn{background:var(--card);color:var(--ink);border-color:var(--line);font-weight:400}
 body.connected #rom-step .file-btn{background:var(--card);color:var(--ink);border-color:var(--line);font-weight:400}
 body.connected #rom-device{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
@@ -1024,7 +1027,7 @@ body.popped{margin:0;height:100vh;display:flex;flex-direction:column;overflow:au
 .pop-bar button{padding:3px 10px;font-size:13px}
 .pop-body{flex:1;min-height:0;padding:8px;display:flex}
 .pop-body>.panel{flex:1;margin:0;display:flex;flex-direction:column}
-body:not(.connected) .pop-body{opacity:.5;pointer-events:none}
+body:not(.connected):not(.dj) .pop-body{opacity:.5;pointer-events:none}
 .pop-body #fm1-screen-box,.pop-body #fx-diagram{flex:1;min-height:0;max-width:none}
 .pop-body .fm1-screen canvas,.pop-body .fxd{width:100%;height:100%;min-width:0;aspect-ratio:auto;object-fit:contain}
 .pop-body .fxd-wrap{overflow:hidden}
@@ -1535,7 +1538,8 @@ body.popped .crate-toggle{display:none}
 <select id="port-pick" hidden></select>
 <select id="dev-pick" hidden aria-label="The FM-1 to use"></select>
 <button id="follow-btn" class="follow" type="button" aria-pressed="false" hidden title="Switch by itself to the FM-1 being played (a knob, a page, a mute, start / stop)">Follow the one played</button>
-<button id="virtual-btn" type="button" title="Runs your prepared firmware in the emulator on this page. Nothing connects to a real FM-1." disabled>Use the virtual FM-1</button></div>
+<button id="virtual-btn" type="button" title="Runs your prepared firmware in the emulator on this page. Nothing connects to a real FM-1." disabled>Use the virtual FM-1</button>
+<a id="dj-nodev" class="button-link" href="#live-sec" title="The DJ decks with virtual FM-1s (each deck's list: Virtual FM-1 1 / 2), no FM-1 plugged in">DJ without an FM-1</a></div>
 </div>
 <details class="connect-help"><summary>If it doesn't connect</summary>
 <p>No FM-1 to hand? Use the virtual FM-1 runs the firmware you prepared in Install in the emulator on this page (Try it), and Perform, Songs, Colours and Settings work on it as on a real one. It changes only the virtual FM-1.</p>
@@ -1544,11 +1548,11 @@ body.popped .crate-toggle{display:none}
 </details>
 </section>
 
-<nav class="tabs needs-device" aria-label="FM-1">
+<nav class="tabs needs-device dj-ok" aria-label="FM-1">
 <a href="#live-sec" data-tab="live-sec">Perform</a><a href="#songs-sec" data-tab="songs-sec">Songs</a><a href="#theme-sec" data-tab="theme-sec">Colours</a><a href="#settings-sec" data-tab="settings-sec">Settings</a>
 </nav>
 
-<section id="live-sec" class="tab-panel needs-device stage" aria-disabled="true">
+<section id="live-sec" class="tab-panel needs-device dj-ok stage" aria-disabled="true">
 <div class="stage-head">
 <h2>Perform <span id="stage-dev" class="hint"></span></h2>
 <select id="stage-pick" hidden aria-label="The FM-1 to use"></select>
