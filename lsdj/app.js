@@ -1797,8 +1797,8 @@ setCrateHooks({
   info: key => crateLink(key).info(),
   cartInfo: key => crateLink(key).cartridgeInfo(),
   isVirtual: isVirtualDeck,
-  virtualInstall: async (key, bytes, sav, name) => {
-    await virtualDeckInstall(key, bytes, sav);
+  virtualInstall: async (key, slot, sav, name) => {
+    await virtualDeckInstall(key, slot, sav);
     if (sav) rememberSav(key, name, crc32(sav));
   },
   volumeFull: async key => { try { await djLinkFor(key)?.volumeSet(127); } catch { /* older firmware, or gone: full at its next start */ } },

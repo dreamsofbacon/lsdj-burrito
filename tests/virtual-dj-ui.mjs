@@ -62,6 +62,16 @@ async function virtualDj() {
     catch { throw Error(`virtual FM-1 ${n} plays: LIVE ${JSON.stringify(last)} | ${$('#dj-root .dj-status')?.textContent} | plays: ${[...document.querySelectorAll('#dj-root .dj-play')].map(b => b.ariaLabel)} | ${[...document.querySelectorAll('#dj-root .dj-warn, #dj-root .warn')].map(e => e.textContent).join(' / ')}`); }
   }
   await sleep(3000);
+  step = 'on the master clock, screens';
+  for (const n of [1, 2]) {
+    const l = await virtualDeckLink(`virtual-dj-${n}`).live();
+    assert(l.sync === 'midi' && l.playing, `virtual FM-1 ${n} plays on the DJ's MIDI clock: ${JSON.stringify({sync: l.sync, playing: l.playing, bpm: l.bpm})}`);
+  }
+  const shades = [...document.querySelectorAll('#dj-root .dj-deck canvas')].map(c => {
+    const p = c.getContext('2d')?.getImageData(0, 0, c.width, c.height).data;
+    return p ? new Set(Array.from({length: 400}, (_, i) => p[Math.floor(i * p.length / 400 / 4) * 4])).size : 0;
+  });
+  assert(shades.filter(n => n > 1).length >= 2, `both decks show their screens: ${shades}`);
   /* both playing for 15 s: how close to real time, and the gaps in their sound (the deck screens drawn meanwhile) */
   const keys = ['virtual-dj-1', 'virtual-dj-2'], at = keys.map(k => ({...virtualDeckTime(k)})), w0 = performance.now();
   await sleep(15000);
