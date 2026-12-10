@@ -92,7 +92,7 @@ function fm1(n, title, fw = 'FM-1_997') {
       return send(b); }
     if (d.dev6 && op === OP.PRESET_SAVE) { (d.presetSaves ||= []).push(body[0]); d.presetNames[body[0]] ||= `PRESET ${body[0] + 1}`; d.presetCur = body[0]; return send(); }
     if (d.dev6 && op === OP.PRESET_LOAD) { if (!d.presetNames[body[0]]) return send([], 2); d.presetLoads.push(body[0]); d.presetCur = body[0]; return send(); }
-    if (op === OP.LIVE) return send([1, 1, (d.lsdjBpm ?? 120) & 255, (d.lsdjBpm ?? 120) >> 8, d.mutes.at(-1) || 0, 0, d.playing || 0, ...fx, ...dj]);   /* d.playing: the channels playing (a bit each) */
+    if (op === OP.LIVE) return send([d.fxPage ?? 1, 1, (d.lsdjBpm ?? 120) & 255, (d.lsdjBpm ?? 120) >> 8, d.mutes.at(-1) || 0, 0, d.playing || 0, ...fx, ...dj]);   /* d.playing: the channels playing (a bit each) */
     if (fw >= 'FM-1_998' && op === OP.VOLUME_SET) { d.levels.push(body[0]); d.level = body[0]; return send(); }
     if (fw >= 'FM-1_998' && op === OP.SEQ_SET) { d.seqs.push(body[0]); d.seq = body[0]; return send(); }
     if (fw >= 'FM-1_998' && op === OP.SONG_ROWS) { d.mapReads.push(body[0]); return send([body[0], ...Array.from({length: 64}, (_, i) => i % 4 ? 0xFF : (body[0] + i / 4) & 0x3F)]); }
@@ -1154,6 +1154,13 @@ export async function runDjUiTests() {
     A.fxBytes[2] = 9;
     const resoOut = () => fxA.querySelector('input[aria-label="Deck A Resonance PU1"]')?.closest('.dj-fx-cell')?.querySelector('output')?.textContent;
     await until(() => resoOut() === '9', `the panel follows FM-1 A's knob: ${resoOut()}`, 5000);
+    /* FM-1 A's knobs go to another effects page: the drawer goes there too, its tab marked as on the FM-1 */
+    const tabOn = () => fxA.querySelector('.dj-fx-pages button.on');
+    const other = [...fxA.querySelectorAll('.dj-fx-pages button')].find(b => b !== tabOn() && b.textContent !== 'FILTER');
+    assert(other, 'another effects page');
+    A.fxPage = +other.dataset.page;
+    await until(() => tabOn()?.dataset.page === other.dataset.page && tabOn().classList.contains('fm1'), `the drawer follows FM-1 A's page to ${other.textContent}: on ${tabOn()?.textContent}`, 5000);
+    A.fxPage = 1;
     /* Columns: both panels open beside the decks; Drawers again */
     document.querySelector('[data-fx-view=columns]').click();
     assert(document.querySelector('.dj-grid').classList.contains('fx-columns') && getComputedStyle(document.querySelector('.dj-fx-b')).position === 'static', 'Columns: both panels in the grid');

@@ -16,7 +16,8 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 /* name: "Deck A"; get() -> the deck's effects ({...unpackFx, reverb}) or null; set(key, c, v); fw() -> the
    firmware's number; mute() -> its channel mutes (the wiring greys them); onFm1() -> the page its knobs are on
    (marked, as Perform marks it), or null; page / onPage: the compact view's page
-   (kept by the caller); actions: header buttons */
+   (kept by the caller); actions: header buttons. The compact view follows the FM-1's effects screen: when its knobs
+   go to another page there, this panel goes to it too (a tab picked here stays until the FM-1's page changes). */
 export function fxPanel({name, get, set, fw = () => Infinity, fx98 = () => true, mute = () => 0, onFm1 = () => null, page = 1, onPage = () => {}, actions = []}) {
   const tabs = el('div', {className: 'seg dj-fx-pages', role: 'tablist', ariaLabel: `${name} effects pages`});
   const body = el('div', {className: 'dj-fx-body'});
@@ -27,7 +28,7 @@ export function fxPanel({name, get, set, fw = () => Infinity, fx98 = () => true,
   const full = el('div', {className: 'dj-fxw'}, wire, cards);
   const root = el('div', {className: 'dj-fx-wrap'},
     el('div', {className: 'dj-fx-head'}, el('b', {textContent: `${name} · FX`}), ...actions), note, compact, full);
-  let holding = false, built = '', svg = '';
+  let holding = false, built = '', svg = '', followed = null;   /* (followed: the FM-1's page last gone to) */
   root.addEventListener('pointerdown', () => { holding = true; });
   /* (the pointer may be let go in another window, or over another element) */
   const letGo = () => { holding = false; };
@@ -47,9 +48,9 @@ export function fxPanel({name, get, set, fw = () => Infinity, fx98 = () => true,
     note.hidden = true;
     const list = pages(fx);
     if (!list.some(p => p.i === page)) page = list[0]?.i ?? 0;
-    tabs.replaceChildren(...list.map(p => el('button', {type: 'button', textContent: p.name, role: 'tab',
+    tabs.replaceChildren(...list.map(p => { const b = el('button', {type: 'button', textContent: p.name, role: 'tab',
       className: p.i === page ? 'on' : '', ariaSelected: String(p.i === page),
-      onclick: () => { page = p.i; onPage(page); build(); }})));
+      onclick: () => { page = p.i; onPage(page); build(); }}); b.dataset.page = p.i; return b; }));
     const pg = list.find(p => p.i === page);
     body.replaceChildren(...(pg?.knobs || []).filter(Boolean).filter(usable).map(([, key]) => row(key)));
     buildFull(fx, list);
@@ -158,12 +159,16 @@ export function fxPanel({name, get, set, fw = () => Infinity, fx98 = () => true,
 
   /* the values again (the FM-1's knobs moved, or the deck's filter or a throw): only what changed is redrawn */
   function refresh() {
-    const fx = get();
+    const fx = get(), on = fx ? onFm1() : null;
+    if (on != null && on !== followed && !holding) {   /* the FM-1 went to another effects page: this panel too */
+      followed = on;
+      if (on !== page && pages(fx).some(p => p.i === on)) { page = on; onPage(page); }
+    }
     if (!fx || built !== shape(fx)) { if (!holding) build(); return; }
+    tabs.querySelectorAll('button').forEach(b => b.classList.toggle('fm1', on != null && +b.dataset.page === on));
     body.querySelectorAll('.dj-fx-row').forEach(r => r.update(fx));
     const m = mute() & 15;
     cards.querySelectorAll('.fx-ctl').forEach(w => w.update(fx, m));
-    const on = onFm1();
     cards.querySelectorAll('.dj-card').forEach(c => c.classList.toggle('fm1', on != null && +c.dataset.page === on));
     const s = fxDiagram(fx, {mute: m, layout: 'v'});
     if (s !== svg) { svg = s; wire.innerHTML = s; }

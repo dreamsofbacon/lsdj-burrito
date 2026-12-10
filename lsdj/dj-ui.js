@@ -1088,6 +1088,7 @@ async function pollDeck(d) {
                                                                               Next chain takes it as read half-way) */
     songTempo(d);
     fm1Stopped(d); ownAnchor(d); adoptLiveFx(d); killSettle(d);
+    if (d.live.page !== d.livePage) { d.livePage = d.live.page; d.fxPanel?.refresh(); }   /* its effects screen changed: the panel follows */
     await lsdjSync(d, l);
     await djKeys(d, l);
     if (d.live.level != null && !d.levelBusy) d.levelSent = d.live.level;
