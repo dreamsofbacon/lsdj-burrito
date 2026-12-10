@@ -4,7 +4,7 @@
 // song, and emptying the deck stops it. Needs the local roms/ (lsdj9_3_9.gb, singles.sav, jelly.sav: songs that play from their cursor), never published; no
 // device is touched. harness/rig/cdp_shot.ps1 -Page 'harness/rt_check.html?m=virtual-dj-ui&s=runVirtualDjUiTests'
 import {addToCrate, loadOnto} from '../lsdj/crate-ui.js';
-import {virtualDecks, virtualDeckLink, virtualDeckTime} from '../emulator/virtual-decks.js';
+import {virtualDecks, virtualDeckLink, virtualDeckTime, virtualDeckOutput} from '../emulator/virtual-decks.js';
 
 const $ = s => document.querySelector(s);
 const assert = (v, message) => { if (!v) throw Error(message); };
@@ -62,6 +62,25 @@ async function virtualDj() {
   strip()[firstEmpty].click();
   await until(() => !strip()[firstEmpty].classList.contains('empty'), `preset ${firstEmpty + 1} kept: ${$('#dj-root .dj-status')?.textContent}`, 8000);
   await until(() => { try { return !!localStorage.getItem('lsdj-burrito-virtual-presets'); } catch { return false; } }, 'kept in this browser', 5000);
+  step = 'notes';   /* Notes from: computer keys, to the deck last clicked (Z = C3, Q = C4, = an octave up) */
+  const sent = [[], []];
+  for (const n of [0, 1]) { const o = virtualDeckOutput(`virtual-dj-${n + 1}`), send = o.send.bind(o); o.send = m => { sent[n].push([...m]); return send(m); }; }
+  const notesPick = i => [...document.querySelectorAll('#dj-root .dj-deck')][i]?.querySelector('.dj-notes select');
+  for (const i of [0, 1]) { const s = notesPick(i); assert(s, `deck ${i} has Notes from`); s.value = 'keys'; s.dispatchEvent(new Event('change')); }
+  const deckBox = i => [...document.querySelectorAll('#dj-root .dj-deck')][i];
+  const key = code => document.body.dispatchEvent(new KeyboardEvent('keydown', {code, bubbles: true}));
+  deckBox(1).dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+  key('KeyZ');
+  assert(sent[1].some(m => m[0] === 0x90 && m[1] === 48) && !sent[0].some(m => m[0] === 0x90), `Z to deck B only: ${JSON.stringify(sent)}`);
+  assert(deckBox(1).classList.contains('dj-keyed') && !deckBox(0).classList.contains('dj-keyed'), 'deck B marked');
+  deckBox(0).dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+  key('Equal'); key('KeyQ'); key('Minus');
+  assert(sent[0].some(m => m[0] === 0x90 && m[1] === 72), `Q an octave up to deck A: ${JSON.stringify(sent[0])}`);
+  const s0 = notesPick(0); s0.value = ''; s0.dispatchEvent(new Event('change'));
+  const before = sent[1].length; key('KeyX');
+  assert(sent[1].slice(before).some(m => m[0] === 0x90 && m[1] === 50), 'deck A off: the keys go to deck B');
+  for (const i of [0, 1]) { const s = notesPick(i); s.value = ''; s.dispatchEvent(new Event('change')); }
+  try { localStorage.removeItem('dj-notes-from-0'); localStorage.removeItem('dj-notes-from-1'); } catch { /* none */ }
   step = 'plays';
   await sleep(1500);
   for (const b of document.querySelectorAll('#dj-root .dj-play')) b.click();   /* both PLAYs */

@@ -89,11 +89,55 @@ const loadStartOn = i => { const v = store.get(`dj-start-on-${i}`, store.get('dj
 const loadStartFrom = i => store.get(`dj-start-from-${i}`, store.get('dj-start-from', 'deck')) === 'master' ? 'master' : 'deck';
 const decks = [0, 1].map(i => ({i, key: '', kind: '', vstart: 0, bpm: master.bpm, clock: null, live: null, fx: null, rv: null, base: null,
   startOn: loadStartOn(i), startFrom: loadStartFrom(i),   /* Play's start, each deck's own (dj.js START_ON) */
+  notesFrom: store.get(`dj-notes-from-${i}`, ''), noteIn: null,   /* notes to its LSDj's keyboard (deckNotes) */
   kill: 0, killOnBar: store.get('dj-killbar', '0') === '1', filter: 0, filterBy: 'fm1', throwBy: 'fm1', row: 0, cued: null, sendTimer: 0, ui: null,
   level: null, levelSent: 127, levelBusy: false, scr: null, scrLink: null, scrOk: true,
   view: store.get(`dj-view-${i}`, 'screen'), map: null, mapFrom: -1, mapAt: 0, mapFill: null, abSpeed: 0,
   range: pickRange(store.get(`dj-range-${i}`, 800)), rangeChosen: pickRange(store.get(`dj-range-${i}`, 800))}));   /* (rangeChosen: Range's; range widens past it to hold the tempo) */
 let root = null, ticker = 0, polling = 0, shown = false;
+/* Notes to an FM-1 deck's LSDj keyboard (the FM-1's MIDI NOTE IN; LSDj's PROJECT > SYNC = KEYBD), each deck's own
+   "Notes from": off, a MIDI keyboard (its note-ons, any channel), or this computer's keys in two tracker rows, sent
+   to the deck last clicked: Z S X D C V G B H N J M , = C3 up to C4, Q 2 W 3 E R 5 T 6 Y 7 U I = C4 up to C5;
+   - and = an octave down / up. Only while the DJ layout shows and the focus isn't in a text box or a list. */
+const KEY_NOTES = {KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 6, KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11, Comma: 12,
+  KeyQ: 12, Digit2: 13, KeyW: 14, Digit3: 15, KeyE: 16, KeyR: 17, Digit5: 18, KeyT: 19, Digit6: 20, KeyY: 21, Digit7: 22, KeyU: 23, KeyI: 24};
+const keyNotes = {deck: 0, octave: 0};   /* (deck: the one last clicked; octave: - and = moved it, -3 to +3) */
+const noteTo = (d, n) => { const o = deckOut(d); try { o?.send([0x90, n & 127, 100]); o?.send([0x80, n & 127, 0]); return !!o; } catch { return false; } };
+function noteKey(e) {
+  if (!shown || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target, tag = t?.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || t?.isContentEditable) return;
+  const keyed = decks.filter(d => d.kind === 'fm1' && d.notesFrom === 'keys');
+  if (!keyed.length) return;
+  const d = keyed.find(x => x.i === keyNotes.deck) || keyed[0];
+  if (e.code === 'Minus' || e.code === 'Equal') {
+    keyNotes.octave = Math.max(-3, Math.min(3, keyNotes.octave + (e.code === 'Minus' ? -1 : 1)));
+    e.preventDefault(); say(`Computer keys: octave ${keyNotes.octave > 0 ? '+' : ''}${keyNotes.octave}`); return;
+  }
+  if (!(e.code in KEY_NOTES)) return;
+  e.preventDefault();
+  if (noteTo(d, 48 + 12 * keyNotes.octave + KEY_NOTES[e.code])) d.ui?.box.classList.add('dj-keyed');
+}
+function keyDeck(d) {
+  keyNotes.deck = d.i;
+  decks.forEach(x => x.ui?.box.classList.toggle('dj-keyed', x === d && x.notesFrom === 'keys'));
+}
+const hearNotes = d => e => {
+  const [st, n, v] = e.data || [];
+  if ((st & 0xF0) === 0x90 && v && d.kind === 'fm1' && d.notesFrom === `in:${e.target?.id}`) { const o = deckOut(d); try { o?.send([st, n, v]); } catch { /* (the deck's port gone) */ } }
+};
+/* the deck's MIDI keyboard: listened to while the deck has an FM-1 and chose it */
+function deckNotes(d) {
+  const id = d.kind === 'fm1' && d.notesFrom.startsWith('in:') ? d.notesFrom.slice(3) : '';
+  if (d.noteIn && d.noteIn.port.id === id) return;
+  if (d.noteIn) { d.noteIn.port.removeEventListener?.('midimessage', d.noteIn.hear); d.noteIn = null; }
+  const port = id && mixerPorts().ins.find(p => p.id === id);
+  if (!port) return;
+  d.noteIn = {port, hear: hearNotes(d)};
+  port.open?.().catch?.(() => {});
+  port.addEventListener?.('midimessage', d.noteIn.hear);
+}
+if (typeof document !== 'undefined') document.addEventListener('keydown', noteKey);
 /* the deck's FM-1 firmware number (998: 0.9.98), 0 for other gear; cached until the FM-1 list changes */
 const fwCache = new Map();
 /* the deck's FM-1 takes the 0.9.98 effect choices (INFO; fx-model.js choicesFor); the virtual decks have them */
@@ -1245,6 +1289,13 @@ function stepBtn(text, dir, step, props = {}) {
 /* Put away for now (2026-11-19, to come back as a future feature): the ArduinoBoy deck, not yet tried on a Game
    Boy. Offered only with ?arduinoboy in the address, or djFuture.arduinoBoy (the tests); its code stays as it is. */
 export const djFuture = {arduinoBoy: (() => { try { return new URLSearchParams(location.search).has('arduinoboy'); } catch { return false; } })()};
+/* where a deck's notes can come from: off, this computer's keys, a MIDI input that isn't an FM-1's or the mixer's */
+function noteChoices(d) {
+  const fm1Names = new Set(hooks.devices().map(x => hooks.outputFor(x.key)?.name).filter(Boolean));
+  const ins = mixerPorts().ins.filter(p => p.id !== mixer.inId && !fm1Names.has(p.name) && !/FM-?1/i.test(p.name || ''));
+  const kept = d.notesFrom.startsWith('in:') && !ins.some(p => `in:${p.id}` === d.notesFrom) ? [[d.notesFrom, 'a MIDI input not here now']] : [];
+  return [['', 'off'], ['keys', 'computer keys'], ...ins.map(p => [`in:${p.id}`, p.name || 'a MIDI input']), ...kept];
+}
 function deckChoices() {
   const fm1s = hooks.devices().map(d => [`fm1:${d.key}`, d.label]);
   const fm1Outs = new Set(hooks.devices().map(d => hooks.outputFor(d.key)?.id));
@@ -1282,7 +1333,7 @@ function drawDeck(d) {
   u.box.classList.toggle('empty', !d.key);
   u.info = null; u.hold = null; u.map = null; u.rowIn = null; u.pitch = null; u.jog = null; u.platter = null; u.kills = null; u.beatShown = undefined; u.play = null;
   u.bpm = null; u.chain = null;   /* (an emptied deck: tick passes it by; its old jog's lines threw on every frame) */
-  if (!d.key) { u.body.append(el('p', {className: 'hint dj-empty', textContent: 'Choose an FM-1 or another MIDI device for this deck.'})); return; }
+  if (!d.key) { deckNotes(d); u.body.append(el('p', {className: 'hint dj-empty', textContent: 'Choose an FM-1 or another MIDI device for this deck.'})); return; }
   const running = !!d.clock?.running;
 
   /* the top: the display, and its source buttons */
@@ -1416,7 +1467,10 @@ function drawDeck(d) {
       'Play starts ', sel(START_ON.map(([k, t]) => [k, t]), d.startOn, v => { d.startOn = v; store.set(`dj-start-on-${d.i}`, v); }, `Deck ${NAMES[d.i]} Play starts`)),
     el('label', {className: 'dj-small dj-starton', title: 'Counted on the other deck while it plays (its LSDj\'s phrases), or always on the master clock'},
       'counted on ', sel([['deck', 'the other deck'], ['master', 'the master']], d.startFrom, v => { d.startFrom = v; store.set(`dj-start-from-${d.i}`, v); }, `Deck ${NAMES[d.i]} count the start on`)),
+    fm1 ? el('label', {className: 'dj-small dj-notes', title: 'Notes to this LSDj\'s keyboard (set its PROJECT > SYNC to KEYBD; a real FM-1 needs its MIDI NOTE IN on). Computer keys: Z S X D C V … and Q 2 W 3 E … like a tracker, to the deck last clicked; - and = change the octave.'},
+      'Notes from ', sel(noteChoices(d), d.notesFrom, v => { d.notesFrom = v; store.set(`dj-notes-from-${d.i}`, v); deckNotes(d); if (v === 'keys') keyDeck(d); else d.ui?.box.classList.remove('dj-keyed'); }, `Deck ${NAMES[d.i]} notes from`)) : null,
     fm1 && !has98 ? el('span', {textContent: 'Hold and Rows need 0.9.98.'}) : null);
+  deckNotes(d);
   if (fm1) { u.info = el('span', {className: 'dj-info'}); util.append(u.info); }
 
   u.body.append(top, pads, el('div', {className: 'dj-deck-mid'}, left, jog, right), tempoRow, util);
@@ -1914,6 +1968,7 @@ export function mountDj(box) {
     box.ondragover = e => { if ([...(e.dataTransfer?.types || [])].includes(CRATE_TYPE)) { e.preventDefault(); box.classList.add('drop'); } };
     box.ondragleave = () => box.classList.remove('drop');
     box.ondrop = e => { box.classList.remove('drop'); dropOnDeck(e, d.i); };
+    box.addEventListener('pointerdown', () => keyDeck(d));   /* the computer keys' notes go to the deck last clicked */
     d.ui = {pick, body, screen, box, warn, loadEl, loadText, loadBar, chip, keyChip, presets, credit};
     /* never a scroll bar (Colin, 2026-11-30): the jog shrinks to its smallest first (index.html), then the deck
        takes the compact row; checked when the deck's size, its controls (drawDeck) or its strips change */
