@@ -90,6 +90,7 @@ function fm1(n, title, fw = 'FM-1_997') {
     if (d.dev6 && op === OP.PRESET_GET) { const n = d.presetNames[body[0]], b = Array(128).fill(0);
       if (n) { b[0] = 0x50; b[1] = 19; [...n.padEnd(12, ' ')].forEach((c, i) => b[2 + i] = c.charCodeAt(0)); b[16 + 42] = 0xf2; b[16 + 68] = 30; b[16 + 69] = 64; b[16 + 70] = 64; }
       return send(b); }
+    if (d.dev6 && op === OP.PRESET_SAVE) { (d.presetSaves ||= []).push(body[0]); d.presetNames[body[0]] ||= `PRESET ${body[0] + 1}`; d.presetCur = body[0]; return send(); }
     if (d.dev6 && op === OP.PRESET_LOAD) { if (!d.presetNames[body[0]]) return send([], 2); d.presetLoads.push(body[0]); d.presetCur = body[0]; return send(); }
     if (op === OP.LIVE) return send([1, 1, (d.lsdjBpm ?? 120) & 255, (d.lsdjBpm ?? 120) >> 8, d.mutes.at(-1) || 0, 0, d.playing || 0, ...fx, ...dj]);   /* d.playing: the channels playing (a bit each) */
     if (fw >= 'FM-1_998' && op === OP.VOLUME_SET) { d.levels.push(body[0]); d.level = body[0]; return send(); }
@@ -150,8 +151,9 @@ export async function runDjUiTests() {
       btn(2).click();
       await until(() => B.presetLoads.at(-1) === 2 && btn(2).classList.contains('on') && !btn(0).classList.contains('on'), `deck B: preset 3 loaded: ${B.presetLoads}`);
       assert(/Deck B: preset 3, LOFI/.test(document.querySelector('.dj-status').textContent), 'deck B: said so');
-      btn(1).click(); await sleep(100);
-      assert(B.presetLoads.length === 1 && /preset 2 is empty/.test(document.querySelector('.dj-status').textContent), 'an empty slot: nothing sent, said so');
+      btn(1).click();   /* an empty slot: the deck's effects kept there (PRESET_SAVE), nothing loaded */
+      await until(() => B.presetSaves?.[0] === 1 && !btn(1).classList.contains('empty'), `deck B: preset 2 kept: ${B.presetSaves} | ${document.querySelector('.dj-status').textContent}`);
+      assert(B.presetLoads.length === 1 && /kept as preset 2/.test(document.querySelector('.dj-status').textContent), 'an empty slot: kept, said so');
       assert(!A.presetLoads.length, 'deck A untouched');
       assert($('preset-row').hidden, 'Perform › Master: no presets row for FM-1 A (firmware without them)'); }
 

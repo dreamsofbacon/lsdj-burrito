@@ -4,8 +4,9 @@
 // FM-1's) instead of the FM-1's chip emulated. LSDj runs some 30 to 60 times faster than real time this way, so
 // several decks keep time side by side. Messages as vendor/engine-worker.js's: "ring" (the MessagePort to an
 // "fm1-ring" processor, which says how many frames it has taken), "boot" (the compiled module, the LSDj slot, the
-// songs), "usb" (MIDI bytes from the page); it answers "booted", "usb-out" (MIDI bytes to the page), "frame" (its
-// emulated time and the quanta the audio thread had too few frames for) and "error".
+// songs, the presets kept in this browser), "usb" (MIDI bytes from the page); it answers "booted", "usb-out" (MIDI
+// bytes to the page), "frame" (its emulated time and the quanta the audio thread had too few frames for), "presets"
+// (its presets page, changed: the page keeps it) and "error".
 const QUANTUM = 128, MOST = 32 * QUANTUM;
 const LEAD = 1024;   /* Game Boy sound made ahead of what is handed out (samples): a MIDI clock tick is placed this
                         far at most behind the newest sound, well inside SYNC DELAY (50 ms = 2205 samples) */
@@ -21,6 +22,11 @@ function out() {   /* what it sent the page since the last time */
   const bytes = view().slice(x.wb_out(), x.wb_out() + n);
   x.wb_out_clear();
   postMessage({type: 'usb-out', seq, bytes}, [bytes.buffer]);
+}
+function presets() {   /* its presets page, when it changed (a preset kept, put or loaded) */
+  if (!x.wb_presets_dirty()) return;
+  const page = view().slice(x.wb_presets(), x.wb_presets() + x.wb_presets_size());
+  postMessage({type: 'presets', seq, page}, [page.buffer]);
 }
 function fill(taken) {
   if (!x || !ring) return;
@@ -67,7 +73,7 @@ function usb(bytes) {
     x.wb_midi(b, bytes[i + 1] ?? 0, len > 2 ? bytes[i + 2] ?? 0 : 0, at);
     i += len - 1;
   }
-  x.wb_poll(); out();
+  x.wb_poll(); out(); presets();
 }
 async function boot(m) {
   seq = m.seq; x = null; sent = made = 0; sysex = null;
@@ -78,7 +84,9 @@ async function boot(m) {
   if (slot.length > x.wb_slot_max()) throw Error('That LSDj is too big.');
   view().set(slot, x.wb_slot());
   if (m.save) view().set(new Uint8Array(m.save).subarray(0, 131072), x.wb_save());
-  const e = x.wb_start(slot.length, m.save ? 1 : 0);
+  const kept = m.presets && m.presets.byteLength === x.wb_presets_size();
+  if (kept) view().set(new Uint8Array(m.presets), x.wb_presets());
+  const e = x.wb_start(slot.length, m.save ? 1 : 0, kept ? 1 : 0);
   if (e) { x = null; throw Error(e >= 200 ? `LSDj didn't load (error ${e - 200})` : `the LSDj slot doesn't check out (error ${e - 100})`); }
   postMessage({type: 'booted', seq, board: 0});
 }

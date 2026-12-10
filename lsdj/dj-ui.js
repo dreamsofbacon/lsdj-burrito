@@ -1077,11 +1077,13 @@ function drawPresets(d) {
   row.hidden = !p;
   if (!p) return row.replaceChildren();
   /* (named: 1-8 alone read as song slots or hot cues, Colin's DJ test, 2026-11-17) */
-  const label = el('span', {className: 'dj-presets-label', textContent: 'FX PRESETS', title: "The FM-1's effect presets: a tap loads one on this deck"});
+  const label = el('span', {className: 'dj-presets-label', textContent: 'FX PRESETS', title: "The FM-1's effect presets: a tap loads one on this deck; a tap on an empty one keeps the deck's effects there, a right-click keeps them over one"});
   row.replaceChildren(label, ...p.names.map((name, i) => {
     const b = el('button', {type: 'button', className: 'dj-preset' + (name ? '' : ' empty') + (p.current === i ? ' on' : ''), textContent: String(i + 1),
-      title: name ? `Preset ${i + 1}: ${name} (on the FM-1: EDIT, then ${PRESET_KEYS[i]})` : `Preset ${i + 1}: empty`,
-      onclick: () => void deckPreset(d, i)});
+      title: name ? `Preset ${i + 1}: ${name} (on the FM-1: EDIT, then ${PRESET_KEYS[i]}). Right-click: keep the deck's effects here instead`
+        : `Preset ${i + 1}: empty. A tap keeps the deck's effects here`,
+      onclick: () => void deckPreset(d, i),
+      oncontextmenu: e => { e.preventDefault(); void keepPreset(d, i); }});
     b.setAttribute('aria-pressed', String(p.current === i));
     return b;
   }));
@@ -1089,7 +1091,7 @@ function drawPresets(d) {
 async function deckPreset(d, i) {
   const l = hooks.linkFor(d.key), name = d.presets?.names[i];
   if (!l || !d.presets) return;
-  if (!name) return say(`Deck ${NAMES[d.i]}: preset ${i + 1} is empty. Keep one there in Perform › Effects › Presets › Manage…, or on the FM-1: EDIT, the SELECT knob to slot ${i + 1}, then SAVE.`);
+  if (!name) return keepPreset(d, i);   /* an empty slot: the deck's effects kept there (as EDIT + SAVE on the FM-1) */
   if (d.throwing || d.filter) return say(`Deck ${NAMES[d.i]}: let go of the filter and throws first, then load the preset.`);
   try {
     if (await l.presetLoad(i) === 'empty') return say(`Deck ${NAMES[d.i]}: preset ${i + 1} is empty.`);
@@ -1100,6 +1102,18 @@ async function deckPreset(d, i) {
     drawPresets(d);
     say(`Deck ${NAMES[d.i]}: preset ${i + 1}, ${name}.`);
   } catch (e) { say(`Deck ${NAMES[d.i]}: preset ${i + 1} not loaded: ${e.message}`); }
+}
+
+/* everything the deck's FM-1 has now (effects, reverb, settings, colours) into slot i, keeping the slot's name (a new
+   one: "PRESET n"), as EDIT + the SELECT knob + SAVE does on the FM-1 */
+async function keepPreset(d, i) {
+  const l = hooks.linkFor(d.key);
+  if (!l || !d.presets) return;
+  try {
+    await l.presetSave(i);
+    d.presetsAt = 0; await deckPresets(d, l);
+    say(`Deck ${NAMES[d.i]}: its effects kept as preset ${i + 1}${d.presets?.names[i] ? `, ${d.presets.names[i]}` : ''}.`);
+  } catch (e) { say(`Deck ${NAMES[d.i]}: preset ${i + 1} not kept: ${e.message}`); }
 }
 
 /* ---------- the mixer ---------- */

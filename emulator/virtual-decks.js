@@ -16,6 +16,15 @@ const RING = 4096, BOOT_MS = 15000, ANSWER_MS = 10000;   /* (RING: 93 ms of soun
 const PREFIX = 'virtual-dj-';
 let audio = null, module = null, loaded = null;
 const machines = new Map();   /* n (1, 2) -> machine */
+/* the virtual decks' presets page (as an FM-1 keeps it in flash, lsdj_presets.h), kept in this browser: both decks
+   start with it, and a preset kept or put on either is kept for both */
+const PRESETS_KEY = 'lsdj-burrito-virtual-presets';
+function keptPresets() {
+  try { const t = localStorage.getItem(PRESETS_KEY); return t ? Uint8Array.from(atob(t), c => c.charCodeAt(0)) : null; } catch { return null; }
+}
+function keepPresets(page) {
+  try { localStorage.setItem(PRESETS_KEY, btoa(String.fromCharCode(...page))); } catch { /* this visit only */ }
+}
 
 export const isVirtualDeck = key => typeof key === 'string' && key.startsWith(PREFIX);
 export const virtualDeckSupported = () => typeof Worker === 'function' && typeof AudioWorkletNode === 'function';
@@ -91,6 +100,7 @@ class Machine {
         const m = e.data;
         if (seq !== this.seq || m.seq !== seq) return;
         if (m.type === 'usb-out') this.fromUsb(m.bytes);
+        else if (m.type === 'presets') keepPresets(m.page);
         else if (m.type === 'error') { if (this.running) this.lost(m.message); else fail(m.message); }
         else if (m.type === 'booted') {
           clearTimeout(timer);
@@ -100,8 +110,9 @@ class Machine {
           this.ms = m.ms; this.gaps = m.ringShort ?? 0;
         }
       };
-      const copy = Uint8Array.from(slot), songs = save ? Uint8Array.from(save.subarray(0, 131072)) : null;
-      worker.postMessage({type: 'boot', seq, module, slot: copy.buffer, save: songs?.buffer ?? null}, [copy.buffer, ...(songs ? [songs.buffer] : [])]);
+      const copy = Uint8Array.from(slot), songs = save ? Uint8Array.from(save.subarray(0, 131072)) : null, page = keptPresets();
+      worker.postMessage({type: 'boot', seq, module, slot: copy.buffer, save: songs?.buffer ?? null, presets: page?.buffer ?? null},
+        [copy.buffer, ...(songs ? [songs.buffer] : []), ...(page ? [page.buffer] : [])]);
     });
     /* it answers INFO at once (the FM-1's link, the same code) */
     for (const end = Date.now() + ANSWER_MS; ;) {   /* (a fresh link each time, as app.js's virtual FM-1: a request lost

@@ -53,6 +53,15 @@ async function virtualDj() {
     assert(v && v.info.title && /FM-1_\d+/.test(v.info.firmware), `deck ${'AB'[i]}'s virtual FM-1 has an LSDj: ${JSON.stringify(v?.info)} | ${$('#dj-root .dj-status')?.textContent}`);
     assert(picks[i].value === `fm1:virtual-dj-${i + 1}`, `deck ${'AB'[i]} kept it: ${picks[i].value}`);
   }
+  step = 'presets';   /* the deck's preset strip: an empty slot's tap keeps the deck's effects there, kept in this browser */
+  try { localStorage.removeItem('lsdj-burrito-virtual-presets'); } catch { /* none */ }
+  const strip = () => [...document.querySelectorAll('#dj-root .dj-deck')][0]?.querySelectorAll('.dj-preset') || [];
+  await until(() => strip().length === 8, `deck A shows its virtual FM-1's presets: ${strip().length}`, 10000);
+  const firstEmpty = [...strip()].findIndex(b => b.classList.contains('empty'));
+  assert(firstEmpty >= 0, 'an empty preset slot');
+  strip()[firstEmpty].click();
+  await until(() => !strip()[firstEmpty].classList.contains('empty'), `preset ${firstEmpty + 1} kept: ${$('#dj-root .dj-status')?.textContent}`, 8000);
+  await until(() => { try { return !!localStorage.getItem('lsdj-burrito-virtual-presets'); } catch { return false; } }, 'kept in this browser', 5000);
   step = 'plays';
   await sleep(1500);
   for (const b of document.querySelectorAll('#dj-root .dj-play')) b.click();   /* both PLAYs */
@@ -84,5 +93,5 @@ async function virtualDj() {
   assert([...picks[1].options].some(o => o.value === 'vstart:2'), 'it can be started again');
   picks[0].value = ''; picks[0].dispatchEvent(new Event('change'));
   await until(() => virtualDecks().length === 0, 'both stopped', 5000);
-  return `PASS virtual FM-1s on the DJ decks: two started (${startS} s), a crate cartridge loaded onto each (${times.join(' / ')} s, LSDj ${a.info.title}), both playing: ${speed} of real time on ${navigator.hardwareConcurrency} threads, stopped when emptied`;
+  return `PASS virtual FM-1s on the DJ decks: two started (${startS} s), a crate cartridge loaded onto each (${times.join(' / ')} s, LSDj ${a.info.title}), both playing: ${speed} of real time on ${navigator.hardwareConcurrency} threads, stopped when emptied; a preset kept from the deck's strip`;
 }
