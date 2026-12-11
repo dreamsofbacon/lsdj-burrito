@@ -35,7 +35,7 @@ import {readOffsets as keyReads, songKeys} from './song-key.js';
 import {logEvent, logText, clearLog} from './conn-log.js';
 import {channelSteps, chainChannel, chainInfo, songInfo, chips as liveChips} from './dj-info.js';
 import {fromSlot, KEYS as PRESET_KEYS} from './presets.js';
-let deck3dMod = null;   /* deck-3d.js, loaded the first time 3D is pressed (deck3d) */
+let tray3dOpen = store.get('dj-3d-open', '0') === '1', tray3d = null;   /* the 3D tray under the decks (sync3d) */
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const store = {get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* this visit */ } }};
@@ -107,7 +107,7 @@ const noteTo = (d, n) => { const o = deckOut(d); try { o?.send([0x90, n & 127, 1
 function noteKey(e) {
   if (!shown || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target, tag = t?.tagName;
-  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || t?.isContentEditable) return;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || t?.isContentEditable || t?.closest?.('.dj-3d')) return;   /* (a 3D FM-1's keys are its own) */
   const keyed = decks.filter(d => d.kind === 'fm1' && d.notesFrom === 'keys');
   if (!keyed.length) return;
   const d = keyed.find(x => x.i === keyNotes.deck) || keyed[0];
@@ -339,7 +339,6 @@ async function assign(d, value) {
   d.rejoin = null;
   cancelStart(d); d.clock?.stop(); d.clock?.close(); d.clock = null; d.startAt = 0; d.djNo = false;
   if (d.kind === 'fm1') djLetGo(d.key);   /* its OP4 / OP5 are its own again */
-  if (d.kind === 'fm1' && d.pop3d) { d.pop3d = false; deck3dMod?.closeDeck3d(d.key); }   /* its 3D window goes with it */
   if (d.kind === 'fm1' && d.levelSent !== 127) void fullVolume(d.key);   /* the FM-1 leaving the deck: full volume again */
   d.key = ''; d.kind = ''; d.live = null; d.fx = null; d.rv = null; d.base = null; d.throwing = null; d.kill = 0; d.killWant = null; d.killDoneAt = null; d.killDirty = 0; d.ccFx = 0; cancelLater(d.killTimer); d.killTimer = 0; d.levelPosted = null; d.filter = 0; setSynced(d, false); deckBend(d, 1); d.nudging = false;
   d.savHead = null; d.sav = null; d.savMatch = null; d.savAt = 0; d.seenPlaying = false; d.idlePolls = 0;
@@ -999,35 +998,49 @@ function paintDeck(d, vars) {
 /* each FM-1 deck's screen, while the DJ layout shows: a mirror on the deck's FM-1 link, started again when that
    link changes (another FM-1 taken into use, a watcher started or ended), stopped when the deck is emptied */
 function deckScreen(d) {
-  /* (0.9.98-dev.54) also while its 3D window is open: that window shows this mirror's canvas (deck-3d.js) */
-  const want = shown && d.kind === 'fm1' && (deckView(d) === 'screen' || d.pop3d) && d.ui?.screen ? hooks.linkFor(d.key) : null;
+  sync3d(d);
+  /* (0.9.98-dev.54) also while the 3D tray is open: the 3D FM-1 under the deck shows this mirror's canvas (deck-3d.js) */
+  const want = shown && d.kind === 'fm1' && (deckView(d) === 'screen' || tray3dOpen) && d.ui?.screen ? hooks.linkFor(d.key) : null;
   if (want === d.scrLink && (!want || d.scr || !d.scrOk)) return;   /* (no screen on its firmware: not asked again) */
   d.scr?.stop(); d.scr = null; d.scrLink = want;
   if (want && !d.scrOk) { d.scrOk = true; drawDeck(d); }   /* a new try: the canvas on the page again (it draws only when seen) */
   if (want) d.scr = hooks.screen(d.key, want, d.ui.screen, ok => { if (d.scrOk !== ok) { d.scrOk = ok; drawDeck(d); } });
 }
+/* (0.9.98-dev.54) the 3D tray (Colin: at the bottom like the crate, each FM-1 under its deck, put away when not wanted;
+   open or not kept in this browser): under each FM-1 deck its FM-1 in 3D (deck-3d.js, loaded the first time it's
+   opened), played over the deck's link, its screen the deck's mirror, its labels the deck's LIVE and effects */
+function sync3d(d) {
+  const slot = tray3d?.slots[d.i];
+  if (!slot) return;
+  /* (put away it stays, hidden, drawing nothing: its MASTER and what it holds kept for when it's back) */
+  const key = shown && (tray3dOpen || d.v3d) && d.kind === 'fm1' ? d.key : null;
+  if (key === (d.v3dKey ?? null) && (key || slot.firstChild)) return;
+  d.v3d?.close(); d.v3d = null; d.v3dKey = key;
+  if (!key) { slot.replaceChildren(el('p', {className: 'hint dj-3d-none', textContent: `Deck ${NAMES[d.i]} has no FM-1: its 3D FM-1 shows here when it has one.`})); return; }
+  slot.replaceChildren(el('p', {className: 'hint dj-3d-none', textContent: 'Starting the 3D FM-1…'}));
+  const mine = () => d.key === key && d.kind === 'fm1';
+  const label = hooks.devices().find(x => x.key === key)?.label || (key.startsWith('virtual-dj-') ? `Virtual FM-1 ${key.slice(11)}` : key);
+  import('./deck-3d.js').then(m => {
+    if (d.v3dKey !== key || d.v3d) return;   /* (put away, or another FM-1, while it loaded) */
+    d.v3d = m.mountDeck3d(slot, {title: `${NAMES[d.i]} · ${label}`,
+      link: () => mine() ? hooks.linkFor(key) : null,
+      screen: () => mine() && d.scrOk && d.scr ? d.ui?.screen : null,
+      live: () => mine() ? d.live : null, fx: () => mine() ? fxOf(d) : null, fw: () => fwOf(d)});
+  }, e => { if (d.v3dKey === key) slot.replaceChildren(el('p', {className: 'hint dj-3d-none', textContent: `The 3D FM-1 did not load (${e.message || e}).`})); });
+}
+function setTray3d(on) {
+  tray3dOpen = on; store.set('dj-3d-open', on ? '1' : '0');
+  if (tray3d) {
+    tray3d.slots.forEach(s => { s.hidden = !on; });
+    tray3d.toggle.textContent = on ? '3D FM-1s ▾' : '3D FM-1s ▸';
+    tray3d.toggle.setAttribute('aria-expanded', String(on));
+    tray3d.toggle.title = on ? 'Put the 3D FM-1s away' : 'Each FM-1 deck\'s FM-1 in 3D under it: play its keys, buttons and knobs, see its lights and what its knobs do';
+  }
+  decks.forEach(d => { if (d.kind === 'fm1') drawDeck(d); deckScreen(d); });   /* (Rows keeps its screen for the 3D FM-1) */
+}
 /* a deck shows its FM-1's screen or its song row map (Rows, 0.9.98), as chosen (kept in this browser) */
 const hasRows = d => fwOf(d) >= 998;
 const deckView = d => d.view === 'rows' && hasRows(d) ? 'rows' : 'screen';
-/* (0.9.98-dev.54) the deck's FM-1 in 3D in a window of its own (deck-3d.js): played over this deck's link, its screen
-   this deck's mirror, its labels this deck's LIVE and effects. Again: that window to the front. */
-function deck3d(d) {
-  const key = d.key, mine = () => d.key === key && d.kind === 'fm1';
-  const label = hooks.devices().find(x => x.key === key)?.label || (key.startsWith('virtual-dj-') ? `Virtual FM-1 ${key.slice(11)}` : key);
-  /* the window first, in this click: a browser blocks one opened later, after the module has loaded */
-  const win = window.open('', `fm1-3d-${key.replace(/[^\w-]/g, '_')}`, 'popup,width=1040,height=720');
-  if (!win) return say(`Deck ${NAMES[d.i]}: the browser blocked the 3D window. Allow pop-ups for this page, then press 3D again.`);
-  const opts = {key, title: `Deck ${NAMES[d.i]}: ${label}`,
-    link: () => mine() ? hooks.linkFor(key) : null,
-    screen: () => mine() && d.scrOk && d.scr ? d.ui?.screen : null,
-    live: () => mine() ? d.live : null, fx: () => mine() ? fxOf(d) : null, fw: () => fwOf(d),
-    onClose: () => { if (!mine() || !d.pop3d) return; d.pop3d = false; drawDeck(d); deckScreen(d); }};
-  import('./deck-3d.js').then(m => { deck3dMod = m; m.openDeck3d(win, opts); }).catch(e => {
-    win.close(); if (mine() && d.pop3d) { d.pop3d = false; drawDeck(d); deckScreen(d); }
-    say(`Deck ${NAMES[d.i]}: the 3D view did not load (${e.message || e}).`);
-  });
-  if (!d.pop3d) { d.pop3d = true; drawDeck(d); deckScreen(d); }
-}
 function setView(d, v) {
   d.view = v; store.set(`dj-view-${d.i}`, v);
   drawDeck(d); deckScreen(d);
@@ -1369,16 +1382,14 @@ function drawDeck(d) {
     const viewBtn = (v, text, title, disabled = false) => btn(text, () => setView(d, v),
       {className: view === v ? 'on' : '', disabled, title, ariaPressed: String(view === v)});
     const box = el('div', {className: `dj-view-box ${view}`});
-    if (u.screen) u.screen.hidden = view === 'rows';   /* (Rows with its 3D window open: the screen kept, hidden, for that window) */
-    if (view === 'rows') { u.map = el('div', {className: 'dj-map mono', role: 'group', ariaLabel: `Deck ${NAMES[d.i]} song rows`}); box.append(u.map); if (d.pop3d && u.screen) box.append(u.screen); }
+    if (u.screen) u.screen.hidden = view === 'rows';   /* (Rows with the 3D tray open: the screen kept, hidden, for its 3D FM-1) */
+    if (view === 'rows') { u.map = el('div', {className: 'dj-map mono', role: 'group', ariaLabel: `Deck ${NAMES[d.i]} song rows`}); box.append(u.map); if (tray3dOpen && u.screen) box.append(u.screen); }
     else box.append(d.scrOk ? u.screen
       : el('p', {className: 'hint dj-view-note', textContent: fw >= 983 ? 'This FM-1 did not send its screen. Choose the deck again to retry.' : `This FM-1's screen shows here with FM-1_983 or newer (it runs ${fw ? `FM-1_${fw}` : 'older firmware'}).`}));
     display.append(el('div', {className: 'dj-view-area'}, box));   /* the box at the screen's shape, as big as fits */
     top.append(el('div', {className: 'seg dj-view', role: 'group', ariaLabel: `Deck ${NAMES[d.i]}: show`},
       viewBtn('screen', 'Screen', "The FM-1's screen"),
-      viewBtn('rows', 'Rows', has98 ? 'The song rows: tap one to cue it at the next bar' : 'Needs 0.9.98 on the FM-1', !has98),
-      btn('3D', () => deck3d(d), {className: d.pop3d ? 'on' : '', ariaPressed: String(!!d.pop3d),
-        title: "This FM-1 in 3D in a window of its own: play its keys, buttons and knobs, see its lights and what its knobs do"})), display);
+      viewBtn('rows', 'Rows', has98 ? 'The song rows: tap one to cue it at the next bar' : 'Needs 0.9.98 on the FM-1', !has98)), display);
   } else if (d.kind === 'ab') {
     const speed = n => btn(AB_SPEEDS[n][0], () => { abSpeed(d, n); drawDeck(d); },
       {className: d.abSpeed === n ? 'on' : '', ariaPressed: String(d.abSpeed === n), title: `${AB_SPEEDS[n][1]} (ArduinoBoy note ${50 + n})`});
@@ -2021,6 +2032,11 @@ export function mountDj(box) {
     return d.ui.fxBox;
   };
   const deckA = deckBox(decks[0]), deckB = deckBox(decks[1]);
+  /* the 3D tray: a slot under each deck (row 2 of the decks' grid, index.html .dj-3d), its bar above the crate's */
+  for (const d of decks) { d.v3d?.close(); d.v3d = null; d.v3dKey = null; }
+  const toggle3d = btn('', () => setTray3d(!tray3dOpen), {className: 'dj-3d-toggle'});
+  tray3d = {toggle: toggle3d, bar: el('div', {className: 'dj-3d-bar'}, toggle3d),
+    slots: decks.map(d => el('section', {className: `dj-3d dj-3d-${NAMES[d.i].toLowerCase()}`, ariaLabel: `Deck ${NAMES[d.i]}'s FM-1 in 3D`, hidden: true}))};
   const viewBtn = (v, text) => btn(text, () => setFxView(v), {className: fxView === v ? 'on' : '', ariaPressed: String(fxView === v)});
   const fxViews = el('div', {className: 'seg dj-fx-views', role: 'group', ariaLabel: 'FX panels'}, viewBtn('drawers', 'Drawers'), viewBtn('columns', 'Columns'));
   fxViews.querySelectorAll('button').forEach((b, n) => { b.dataset.fxView = n ? 'columns' : 'drawers'; });
@@ -2030,9 +2046,11 @@ export function mountDj(box) {
       el('label', {className: 'hint', title: 'The DJ layout\'s own colours: its background and the master and mixer. FM-1 decks keep their FM-1\'s theme.'}, 'DJ colours ', themePick)),
     el('section', {className: 'dj-master', ariaLabel: 'Master tempo'}),
     el('div', {className: `dj-grid${fxView === 'columns' ? ' fx-columns' : ''}`}, fxBox(decks[0]), deckA, el('section', {className: 'dj-mixer', ariaLabel: 'Mixer'}), deckB, fxBox(decks[1]),
-      decks[0].ui.fxTab, decks[1].ui.fxTab),
+      decks[0].ui.fxTab, decks[1].ui.fxTab, ...tray3d.slots),
+    tray3d.bar,
     crateBox = el('section', {className: 'dj-crate', ariaLabel: 'Crate'}),   /* (at the bottom of the page, under the decks: Colin) */
   );
+  setTray3d(tray3dOpen);
   void mountCrate(crateBox);
   if (mixer.inId) setMixerIn(mixer.inId);
   applyDjTheme();

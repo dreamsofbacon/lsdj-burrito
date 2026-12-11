@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// A deck's FM-1 in 3D, in a window of its own (0.9.98-dev.54): one for each deck, virtual or real. Its keys, buttons
-// and knobs play the FM-1 as its own would (link op REMOTE: firmware/lsdj_link.h; the virtual FM-1's firmware is
-// src/gamedude-fm1-smk/web/board_web.c), its lights are the FM-1's (LIGHTS, in REMOTE's reply), its screen is the
-// deck's screen mirror (lsdj/dj-ui.js deckScreen), and its labels follow the FM-1: what KNOB 1-4 set on the effects
-// page it is on and their values, the page and channel on SELECT, and a status line (tempo, playing, SYNC, LIVE /
-// SONG, mutes, note mode, what is open). The 3D FM-1 is the Try it page's (emulator/panel.js, emulator/face.js).
+// A deck's FM-1 in 3D (0.9.98-dev.54), in the tray under the decks (lsdj/dj-ui.js tray3d): one under each FM-1 deck,
+// virtual or real. Its keys, buttons and knobs play the FM-1 as its own would (link op REMOTE: firmware/lsdj_link.h;
+// the virtual FM-1's firmware is src/gamedude-fm1-smk/web/board_web.c), its lights are the FM-1's (LIGHTS, in
+// REMOTE's reply), its screen is the deck's screen mirror (dj-ui.js deckScreen), and its labels follow the FM-1: what
+// KNOB 1-4 set on the effects page it is on and their values, the page and channel on SELECT, and a status line
+// (tempo, playing, SYNC, LIVE / SONG, mutes, note mode, what is open). The 3D FM-1 is the Try it page's
+// (emulator/panel.js, emulator/face.js).
 import {createPanel} from '../emulator/panel.js';
 import {LED_FULL, LSDJ_KNOBS} from '../emulator/face.js';
 import {KEY_IDS} from '../emulator/core.js';
@@ -23,37 +24,15 @@ const SHORT = {type: 'TYPE', cutoff: 'CUTOFF', reso: 'RESO', drive: 'DRIVE', cru
   rvSize: 'SIZE', rvTone: 'RV TONE', rvSend: 'R.SEND', allFxOn: 'ALL FX', fxOn: 'CH FX', freeze: 'FREEZE'};
 const SYNC_TEXT = {off: 'SYNC OFF', lsdj: 'SYNC LSDJ', midi: 'SYNC MIDI', keybd: 'SYNC KEYBD'};
 
-const views = new Map();   /* deck key -> its window's view */
-export const deck3dOpen = key => views.has(key);
-export function closeDeck3d(key) { views.get(key)?.close(); }
-
-/* win: the window, opened by the page in the click (dj-ui.js deck3d: a browser blocks one opened later, and this
-   module loads after the click). opts: key, title, link() -> the deck's Link or null, screen() -> the deck's 160x144 screen canvas
-   or null, live() -> its last LIVE (link.js live) or null, fx() -> its effects (fx-model.js, reverb included) or
-   null, fw() -> its firmware's number, onClose(). Open already: to the front. */
-export function openDeck3d(win, opts) {
-  const was = views.get(opts.key);
-  if (was) { was.win.focus(); return; }
-  views.set(opts.key, new View(win, opts));
-}
-
-const CSS = `
-html,body{margin:0;height:100%;background:#17181b;color:#e8e8ea;font:14px system-ui,sans-serif}
-body{display:flex;flex-direction:column}
-.bar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 12px;background:#212226;border-bottom:1px solid #2e3035}
-.bar b{font-size:15px}.gap{flex:1}
-.chip{font:12px ui-monospace,monospace;padding:2px 8px;border-radius:10px;background:#2e3035;color:#cfd0d4;white-space:nowrap}
-.chip.on{background:#f2b84b;color:#1b1b1b}.chip.play{background:#59e36f;color:#10210f}.chip.mute{background:#7cc8ff;color:#0b1a26}
-button{font:inherit;color:inherit;background:#2e3035;border:1px solid #44464c;border-radius:6px;padding:4px 10px;cursor:pointer}
-button[aria-pressed=true]{background:#44464c}
-.view{flex:1;min-height:0;position:relative}
-.view.fill canvas{display:block}
-.note{position:absolute;left:12px;right:12px;bottom:10px;margin:0;color:#ffb4a8;font-size:13px}
-.hint{color:#9a9ca2;font-size:12px;padding:0 12px 8px}`;
+/* the 3D FM-1 in host (its styles: index.html .d3-*). opts: title, link() -> the deck's Link or null, screen() -> the
+   deck's 160x144 screen canvas or null, live() -> its last LIVE (link.js live) or null, fx() -> its effects
+   (fx-model.js, reverb included) or null, fw() -> its firmware's number. Returns it: close() ends it. While host is
+   hidden (the tray put away) it draws nothing and asks the FM-1 nothing. */
+export const mountDeck3d = (host, opts) => new View(host, opts);
 
 class View {
-  constructor(win, opts) {
-    Object.assign(this, {win, opts});
+  constructor(box, opts) {
+    Object.assign(this, {box, opts});
     this.owners = new Map();   /* who holds what: a pointer or a computer key -> a control id */
     this.enc = new Array(7).fill(0);        /* detents not sent yet (the FM-1's encoder order) */
     this.angle = new Array(7).fill(0);      /* the 3D knobs' turn (the 3D FM-1's order) */
@@ -61,33 +40,25 @@ class View {
     this.leds = new Float32Array(41); this.state = 0; this.octave = 0;
     this.hot = -1; this.hotUntil = 0;
     this.sending = false; this.sentAt = 0; this.labelAt = 0; this.shown = 0; this.unsupported = false; this.closed = false;
-    const doc = win.document;
-    doc.open();
-    doc.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title></title></head><body>' +
-      '<div class="bar"><b></b><span class="chips" role="status" aria-live="polite"></span><span class="gap"></span>' +
-      '<button type="button" data-flat aria-pressed="false">Face on</button><button type="button" data-close>Close</button></div>' +
-      '<div class="view fill"></div><p class="hint">Click keys and buttons, drag or scroll the knobs. Arrow keys, Z, X, Shift and Enter play the keys too.</p></body></html>');
-    doc.close();
-    doc.title = `${opts.title} · 3D · LSDJ Burrito`;
-    const style = doc.createElement('style'); style.textContent = CSS; doc.head.append(style);
-    doc.querySelector('.bar b').textContent = opts.title;
-    this.chips = doc.querySelector('.chips'); this.host = doc.querySelector('.view');
-    const flatBtn = doc.querySelector('[data-flat]');
+    const doc = box.ownerDocument, make = (tag, props = {}, ...kids) => { const e = Object.assign(doc.createElement(tag), props); e.append(...kids); return e; };
+    this.chips = make('span', {className: 'd3-chips'});
+    this.chips.setAttribute('role', 'status');
+    const flatBtn = make('button', {type: 'button', textContent: 'Face on', title: 'Look at its face straight on'});
+    flatBtn.setAttribute('aria-pressed', 'false');
     flatBtn.onclick = () => { const on = flatBtn.getAttribute('aria-pressed') !== 'true'; flatBtn.setAttribute('aria-pressed', String(on)); this.panel?.front(on); };
-    doc.querySelector('[data-close]').onclick = () => this.close();
-    win.addEventListener('pagehide', () => this.close());
-    this.timer = setInterval(() => { if (win.closed) this.close(); }, 1000);   /* (pagehide missed) */
+    this.host = make('div', {className: 'd3-view fill'});   /* (fill: the 3D FM-1 as big as the box: emulator/panel.js) */
+    box.replaceChildren(make('div', {className: 'd3-bar'}, make('b', {textContent: opts.title}), this.chips, make('span', {className: 'd3-gap'}), flatBtn), this.host);
     const controls = {key: (s, id, down) => this.key(s, id, down), turn: (i, c) => this.turn(i, c), pot: d => this.turnPot(d),
       keydown: e => this.keydown(e), keyup: e => this.keyup(e), releaseAll: () => this.releaseAll()};
-    createPanel(this.host, null, controls, e => this.note(String(e?.message || e)), {win}).then(p => {
+    createPanel(this.host, null, controls, e => this.note(String(e?.message || e))).then(p => {
       if (this.closed) { p.dispose(); return; }
       this.panel = p; p.lsdj(true); this.draw(); this.frame();
     }, e => this.note(`The 3D FM-1 didn't start: ${e.message}`));
   }
   note(text) {
-    let p = this.host.querySelector('.note');
+    let p = this.host.querySelector('.d3-note');
     if (!text) { p?.remove(); return; }
-    if (!p) { p = this.win.document.createElement('p'); p.className = 'note'; p.setAttribute('role', 'alert'); this.host.append(p); }
+    if (!p) { p = this.box.ownerDocument.createElement('p'); p.className = 'd3-note'; p.setAttribute('role', 'alert'); this.host.append(p); }
     p.textContent = text;
   }
   /* ---- the controls: held keys and buttons (bit masks), knob detents, MASTER ---- */
@@ -144,14 +115,14 @@ class View {
   frame() {
     if (this.closed) return;
     const t = performance.now();
-    if (this.panel) {
+    if (this.panel && this.box.offsetParent) {   /* (the tray put away: nothing drawn, nothing asked) */
       const s = this.opts.screen();
       if (s && t - this.shown > 30) { this.shown = t; this.panel.screenFrom(s); }
       const {keys, buttons} = this.held();
       if (t - this.sentAt > ((keys || buttons) ? HOLD_MS : POLL_MS)) this.send();
       if (t - this.labelAt > LABEL_MS) { this.labelAt = t; this.labels(); }
     }
-    this.win.requestAnimationFrame(() => this.frame());
+    requestAnimationFrame(() => this.frame());
   }
   draw() {
     if (!this.panel) return;
@@ -202,17 +173,16 @@ class View {
     const text = chips.map(c => c.join()).join('|');
     if (text === this.chipText) return;
     this.chipText = text;
-    const doc = this.win.document;
-    this.chips.replaceChildren(...chips.map(([t, cls]) => Object.assign(doc.createElement('span'), {className: `chip ${cls}`, textContent: t})));
+    const doc = this.box.ownerDocument;
+    this.chips.replaceChildren(...chips.map(([t, cls]) => Object.assign(doc.createElement('span'), {className: `d3-chip ${cls}`, textContent: t})));
   }
   close() {
     if (this.closed) return;
-    this.closed = true; views.delete(this.opts.key); clearInterval(this.timer);
+    this.closed = true;
     /* let go of everything held (the FM-1 would in 500 ms anyway) */
     const l = this.opts.link();
     if (l && !this.unsupported && this.owners.size) l.req(REMOTE, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF], {timeout: 800, allow: [0, 1]}).catch(() => {});
-    try { this.panel?.dispose(); } catch { /* the window went first */ }
-    try { if (!this.win.closed) this.win.close(); } catch { /* gone */ }
-    this.opts.onClose?.();
+    try { this.panel?.dispose(); } catch { /* gone */ }
+    this.box.replaceChildren();
   }
 }

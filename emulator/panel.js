@@ -18,7 +18,7 @@ function loadFont() {
   return fontReady;
 }
 
-/* win (0.9.98-dev.54): the window the 3D FM-1 is shown in (a deck's pop-out, lsdj/deck-3d.js). ui: fm1-emu's panel, to check its
+/* win (0.9.98-dev.54): the window the 3D FM-1 is shown in. ui: fm1-emu's panel, to check its
    controls against the FM-1's (null: an FM-1 over the link, whose controls are the FM-1's own) */
 export async function createPanel(host, ui, controls, onError, {win = window} = {}) {
   const T = await import('./vendor/three.module.min.js');
@@ -27,7 +27,8 @@ export async function createPanel(host, ui, controls, onError, {win = window} = 
   const renderer = new T.WebGLRenderer({antialias: true, alpha: true, canvas: win.document.createElement('canvas')});
   renderer.setPixelRatio(Math.min(win.devicePixelRatio, 2));
   const canvas = renderer.domElement;
-  canvas.id = 'emu-canvas'; canvas.tabIndex = 0;
+  if (ui) canvas.id = 'emu-canvas';   /* (the Try it page's; the DJ decks' 3D FM-1s have none) */
+  canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', '3D FM-1. Click keys and buttons, drag knobs, or focus here to use arrow keys, Z, X, Shift and Enter.');
   host.replaceChildren(canvas);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, 1, 0.1, 200);
@@ -195,7 +196,7 @@ export async function createPanel(host, ui, controls, onError, {win = window} = 
       try { lcdContext.drawImage(source, 0, 0, source.width, source.height, 0, 12, 240, 216); } catch { return; }
       lcdTexture.needsUpdate = true; render();
     },
-    dispose() { observer.disconnect(); renderer.dispose(); },
+    dispose() { observer.disconnect(); renderer.dispose(); renderer.forceContextLoss(); },
     draw(frame, state) {
       if (frame?.lcd) {
         const d = lcdImage.data;
