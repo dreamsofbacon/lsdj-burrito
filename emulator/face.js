@@ -173,7 +173,12 @@ export function drawFace(g, L, S, s) {
     g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.arc(k.cx, k.cy + 2, k.d / 2 + 5, 0, Math.PI * 2); g.fill();
     g.fillStyle = C.silk; g.font = `${L.W > 600 ? 15 : 11}px ${FONT}`;
     g.fillText(KNOBS[i], k.cx, k.cy - k.d / 2 - (L.W > 600 ? 12 : 8));
-    if (s.lsdj) tag(g, LSDJ_KNOBS[i], k.cx, k.cy + k.d / 2 + (L.W > 600 ? 15 : 9), L.W > 600 ? 12 : 8);
+    const lab = s.labels?.knobs?.[i], ty = k.cy + k.d / 2 + (L.W > 600 ? 15 : 9), size = L.W > 600 ? 12 : 8;
+    if (lab) {   /* (0.9.98-dev.54, deck-3d.js) what the knob does now, and its value under it */
+      tag(g, lab.name, k.cx, ty, size, lab.hot ? C.lit : C.tag);
+      if (lab.value) { g.fillStyle = C.silk; g.font = `${size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab.value, k.cx, ty + size * 1.35); }
+    }
+    else if (s.lsdj) tag(g, LSDJ_KNOBS[i], k.cx, ty, size);
     g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   }
   const leds = s.leds || new Float32Array(41), small = L.W < 600;
@@ -225,8 +230,8 @@ export function drawFace(g, L, S, s) {
 }
 
 /* What a frame changes in the front's picture (lit levels in 16 steps, pressed controls). */
-export function faceKey(leds, pressed, lsdj, version = 0) {
-  let k = (lsdj ? 'L' : '') + version + ':';
+export function faceKey(leds, pressed, lsdj, version = 0, labels = null) {
+  let k = (lsdj ? 'L' : '') + version + ':' + (labels ? JSON.stringify(labels) : '') + ':';
   for (let i = 0; i < 41; i++) k += ((ledLevel(leds?.[i]) * 15) | 0).toString(16);
   return k + [...pressed].sort((a, b) => a - b).join(',');
 }

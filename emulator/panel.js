@@ -5,7 +5,7 @@ import {scanControls, LAYOUTS, hitTest, drawFace, faceKey} from './face.js';
 
 const UNIT = 12.8 / 1000;               // world units per design pixel (the landscape front is 12.8 wide)
 const DEPTH = 0.42, BEVEL = 0.07;
-const phoneUpright = () => innerWidth < 700 && innerHeight > innerWidth;
+const phoneUpright = (w = window) => w.innerWidth < 700 && w.innerHeight > w.innerWidth;
 
 let fontReady;
 function loadFont() {
@@ -18,12 +18,14 @@ function loadFont() {
   return fontReady;
 }
 
-export async function createPanel(host, ui, controls, onError) {
+/* win (0.9.98-dev.54): the window the 3D FM-1 is shown in (a deck's pop-out, lsdj/deck-3d.js). ui: fm1-emu's panel, to check its
+   controls against the FM-1's (null: an FM-1 over the link, whose controls are the FM-1's own) */
+export async function createPanel(host, ui, controls, onError, {win = window} = {}) {
   const T = await import('./vendor/three.module.min.js');
-  scanControls(ui);                     // the emulator's panel has the FM-1's controls, in order
+  if (ui) scanControls(ui);            // the emulator's panel has the FM-1's controls, in order
   await loadFont();
-  const renderer = new T.WebGLRenderer({antialias: true, alpha: true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const renderer = new T.WebGLRenderer({antialias: true, alpha: true, canvas: win.document.createElement('canvas')});
+  renderer.setPixelRatio(Math.min(win.devicePixelRatio, 2));
   const canvas = renderer.domElement;
   canvas.id = 'emu-canvas'; canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', '3D FM-1. Click keys and buttons, drag knobs, or focus here to use arrow keys, Z, X, Shift and Enter.');
@@ -48,7 +50,7 @@ export async function createPanel(host, ui, controls, onError) {
   const capMaterial = new T.MeshStandardMaterial({color: 0x34363a, roughness: 0.4, metalness: 0.3});
   const bodyMaterial = new T.MeshStandardMaterial({color: 0x585b60, roughness: 0.7, metalness: 0.2});
   let L, kind, face, lcd, knobs = [], scale = 2, last = '', leds = new Float32Array(41), lsdj = true, version = 0;
-  let pressed = new Set(), flat = false, tilt = 24, yaw = -12;
+  let pressed = new Set(), flat = false, tilt = 24, yaw = -12, labels = null;   /* labels: what the knobs do now (deck-3d.js) */
 
   function roundedShape(w, h, r) {
     const s = new T.Shape(), x = -w / 2, y = -h / 2;
@@ -79,7 +81,7 @@ export async function createPanel(host, ui, controls, onError) {
     return group;
   }
   function build() {
-    kind = phoneUpright() ? 'portrait' : 'landscape'; L = LAYOUTS[kind];
+    kind = phoneUpright(win) ? 'portrait' : 'landscape'; L = LAYOUTS[kind];
     for (const child of [...model.children]) { model.remove(child); child.traverse(o => o.geometry?.dispose()); }
     const W = L.W * UNIT, H = L.H * UNIT, R = L.R * UNIT;
     const body = new T.Mesh(new T.ExtrudeGeometry(roundedShape(W - 2 * BEVEL, H - 2 * BEVEL, R - BEVEL),
@@ -103,10 +105,10 @@ export async function createPanel(host, ui, controls, onError) {
     last = ''; paint(); resize();
   }
   function paint() {
-    const key = faceKey(leds, pressed, lsdj, version);
+    const key = faceKey(leds, pressed, lsdj, version, labels);
     if (key === last) return;
     last = key;
-    drawFace(g, L, scale, {leds, pressed, lsdj, version});
+    drawFace(g, L, scale, {leds, pressed, lsdj, version, labels});
     faceTexture.needsUpdate = true;
   }
   const render = () => renderer.render(scene, camera);
@@ -120,7 +122,7 @@ export async function createPanel(host, ui, controls, onError) {
     camera.position.set(0, 0, Math.max(L.H * UNIT / 2 / half, L.W * UNIT / 2 / (half * camera.aspect)) * margin + DEPTH);
     camera.updateProjectionMatrix(); render();
   }
-  const observer = new ResizeObserver(() => { if ((phoneUpright() ? 'portrait' : 'landscape') !== kind) build(); else resize(); });
+  const observer = new win.ResizeObserver(() => { if ((phoneUpright(win) ? 'portrait' : 'landscape') !== kind) build(); else resize(); });
   observer.observe(host);
   canvas.addEventListener('webglcontextlost', e => {
     e.preventDefault(); controls.releaseAll(); onError('The 3D graphics context was lost. Reload the page to restart the emulator.');
@@ -183,6 +185,17 @@ export async function createPanel(host, ui, controls, onError) {
     front(value) { flat = value; rotate(); },
     lsdj(value) { lsdj = value; paint(); render(); },
     version(v) { version = v; paint(); render(); },   /* the firmware run (face.js buttonJob) */
+    /* (0.9.98-dev.54, deck-3d.js) {knobs: {i: {name, value}}}: the knobs' tags as the FM-1 has them now; null: LSDj's */
+    labels(value) { labels = value; paint(); render(); },
+    /* (0.9.98-dev.54) the screen from a 160x144 canvas (a deck's screen mirror), as the FM-1's LCD shows it: 240x216
+       in the middle of the 240x240 glass, pixels kept sharp */
+    screenFrom(source) {
+      lcdContext.imageSmoothingEnabled = false;
+      lcdContext.fillStyle = '#000'; lcdContext.fillRect(0, 0, 240, 12); lcdContext.fillRect(0, 228, 240, 12);
+      try { lcdContext.drawImage(source, 0, 0, source.width, source.height, 0, 12, 240, 216); } catch { return; }
+      lcdTexture.needsUpdate = true; render();
+    },
+    dispose() { observer.disconnect(); renderer.dispose(); },
     draw(frame, state) {
       if (frame?.lcd) {
         const d = lcdImage.data;
