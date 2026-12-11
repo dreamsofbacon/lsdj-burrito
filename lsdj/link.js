@@ -679,7 +679,24 @@ export function clocksFrom(w) {
        screen rate as fitted (SCREEN RATE the floor) and the drawn frames' cost. null from older firmware. */
     cpu: w.length >= 32 ? {sysKhz: u(w[25]), hsbKhz: u(w[26]), loopMhz: w[2] ? 2048 * 6 * 24 / u(w[2]) : 0, src: u(w[18]) & 15} : null,
     catchUp: w.length >= 32 ? {dry: u(w[27]), repaid: u(w[28]), forgiven: u(w[29])} : null,
-    pic: w.length >= 32 ? {every: w[30] & 255, user: w[30] >>> 8 & 255, adapt: w[30] >>> 16 & 255, drawnTicks: u(w[31])} : null};
+    pic: w.length >= 32 ? {every: w[30] & 255, user: w[30] >>> 8 & 255, adapt: w[30] >>> 16 & 255, drawnTicks: u(w[31])} : null,
+    /* (dev.53, word 30 bit 24) words 20-23 are no longer PLL_CON0/1, PLL2_CON0/1 but, since power-on: CPU1's
+       sound-synthesis ticks, pictures shown, LCD rows sent, Game Boy lines CPU1 changed in them */
+    screen: w.length >= 32 && w[30] >>> 24 & 1 ? {sndTicks: u(w[20]), shown: u(w[21]), lcdRows: u(w[22]), lines: u(w[23])} : null};
+}
+/* (dev.53) two CLOCKS readings -> where CPU1's time went and what the screen did: {gbPct, sndPct, drawPct (of CPU1's
+   whole time), pps (pictures a second), lines (Game Boy lines each), lcdRows (sent a second)}; null from older firmware */
+export function screenRate(a, b) {
+  if (!a?.screen || !b?.screen || !b.pic) return null;
+  const dt4 = (b.t4 - a.t4) >>> 0; if (!dt4) return null;
+  const s = dt4 / 24e6, d = (x, y) => (y - x) >>> 0;
+  const busy = d(a.c1Busy, b.c1Busy), snd = d(a.screen.sndTicks, b.screen.sndTicks), shown = d(a.screen.shown, b.screen.shown);
+  const frames = d(a.c1Frames, b.c1Frames), drawn = b.pic.drawnTicks;
+  /* drawing: what a drawn frame costs over the others, times the drawn frames (one per picture shown) */
+  const nd = Math.min(shown, frames), undrawn = frames > nd ? Math.max(0, busy - drawn * nd) / (frames - nd) : 0;
+  const draw = frames > nd ? Math.max(0, (drawn - undrawn) * nd) : 0;
+  return {sndPct: snd / dt4 * 100, drawPct: draw / dt4 * 100, gbPct: Math.max(0, busy - snd - draw) / dt4 * 100,
+    pps: shown / s, lines: shown ? d(a.screen.lines, b.screen.lines) / shown : 0, lcdRows: d(a.screen.lcdRows, b.screen.lcdRows) / s};
 }
 /* Two CLOCKS readings hostMs apart (this computer's clock; under 170 s, as TIMER4 wraps in 179) -> {secs, ppm (the
    FM-1's crystal against this computer), fps (LSDj's frames a second), gbPct (of a Game Boy's 59.73), busyPct (CPU1

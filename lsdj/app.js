@@ -2,7 +2,7 @@
 // The page: connect to the FM-1's running LSDJ Burrito firmware (lsdj/link.js)
 // for live effects, songs, colours and settings. Never writes firmware.
 import {startGamepad, loadMaps, mapFor, saveMap, loadPick, savePick, assign, takenFrom, isDefaultMap, defaultMapFor, inputName, GB_ORDER, SLOTS} from './gamepad.js';
-import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS, clockRate, GB_FPS, UA_BAND, parkedAt} from './link.js';
+import {Link, midiPorts, findFm1s, LinkError, SAVE_SIZE, CHUNK, crc32, sameFm1, resetCause, isFm1Port, TRAIL_MARKS, clockRate, screenRate, GB_FPS, UA_BAND, parkedAt} from './link.js';
 import {confirmSaveImport} from './save-file.js';
 import {mountSongsUi, setSongsHooks, drawSongsDevices, songsState} from './songs-ui.js';
 import {showDeviceTheme, setMatching, matching} from './page-theme.js';
@@ -475,7 +475,7 @@ async function noteClocks(d) {
   if (c) c.rtt = t1 - t0;   /* (dev.45: ppm only from quick answers) */
   if (!c) { s.logged = t; s.a = null; return; }   /* (older firmware, or no answer: ask again later) */
   if (!s.a || t - s.at > 170000 || c.c1Frames < s.a.c1Frames || parkedAt(l.output) > s.at - CLK_QUIET_MS) { s.a = c; s.at = t; return; }
-  const r = clockRate(s.a, c, t - s.at); s.a = null; s.logged = t;
+  const a = s.a, r = clockRate(a, c, t - s.at); s.a = null; s.logged = t;
   if (!r) return;
   const f1 = v => v.toFixed(1), x = c.regs, mhz = k => `${Math.round(k / 1000)} MHz`;
   /* (dev.45) the CPU as the factory set it (decoded, and by the RAM loop), catching up, the screen rate as fitted */
@@ -486,12 +486,16 @@ async function noteClocks(d) {
     + `(on MIDI clock, over half a second, or a pause)` : '';
   const pic = c.pic ? `; the screen every ${c.pic.every} frame(s)${c.pic.every !== c.pic.user ? ` (CPU1 busy: fitted from SCREEN RATE's ${c.pic.user})` : ''}`
     + `${c.pic.drawnTicks ? `, a drawn frame ${(c.pic.drawnTicks / 24000).toFixed(2)} ms` : ''}` : '';
+  /* (dev.53) CPU1's time split three ways, and what the screen really did */
+  const sr = screenRate(a, c);
+  const scr = sr ? `; CPU1's time: the Game Boy ${f1(sr.gbPct)}%, making the sound ${f1(sr.sndPct)}%, drawing ${f1(sr.drawPct)}%; `
+    + `the screen ${f1(sr.pps)} pictures a second, ${f1(sr.lines)} of 144 lines changed in each, ${Math.round(sr.lcdRows)} rows a second sent (20 MHz link)` : '';
   logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}) speed over ${Math.round(r.secs)} s: ${cpu}LSDj ran at ${r.gbPct.toFixed(2)}% of a Game Boy's speed `
     + `(${r.fps.toFixed(2)} frames a second of ${GB_FPS.toFixed(2)}); CPU1 busy ${f1(r.busyPct)}% (a frame ${r.frameMs.toFixed(2)} ms on average, the longest ${r.maxMs.toFixed(2)} ms, of 16.74); `
-    + `the sound ${Math.round(r.rateHz)} Hz (44,118 normal), ran dry ${r.underruns} time(s); its clock ${r.ppm === null ? 'not compared (a reading was slow)' : `${r.ppm >= 0 ? '+' : ''}${Math.round(r.ppm)} ppm against this computer's`}${cu}${pic}; `
+    + `the sound ${Math.round(r.rateHz)} Hz (44,118 normal), ran dry ${r.underruns} time(s); its clock ${r.ppm === null ? 'not compared (a reading was slow)' : `${r.ppm >= 0 ? '+' : ''}${Math.round(r.ppm)} ppm against this computer's`}${cu}${pic}${scr}; `
     + `the speed test exact (24 MHz ticks, last / quickest): RAM loop ${c.spin.last} / ${c.spin.min}, screen reads ${c.sram.last} / ${c.sram.min}, flash reads ${c.flash.last} / ${c.flash.min}; `
     + `clock registers PWR_CON ${hex8(x.pwr)}, SYS_DIV ${hex8(x.sysDiv)}, CLK_CON0-3 ${[x.clk0, x.clk1, x.clk2, x.clk3].map(hex8).join(' ')}, `
-    + `PLL_CON0/1 ${hex8(x.pll0)} ${hex8(x.pll1)}, PLL2_CON0/1 ${hex8(x.pll2a)} ${hex8(x.pll2b)}, SFC_CON ${hex8(x.sfc)}.`);
+    + `${c.screen ? '' : `PLL_CON0/1 ${hex8(x.pll0)} ${hex8(x.pll1)}, PLL2_CON0/1 ${hex8(x.pll2a)} ${hex8(x.pll2b)}, `}SFC_CON ${hex8(x.sfc)}.`);
 }
 function noteSpeed(d, l) {
   noteRescue(d, l); noteCpu1(d, l); void noteGaps(d); void noteUsbAudio(d); void noteClocks(d);
