@@ -4,6 +4,7 @@
 // song, and emptying the deck stops it. Needs the local roms/ (lsdj9_3_9.gb, singles.sav, jelly.sav: songs that play from their cursor), never published; no
 // device is touched. harness/rig/cdp_shot.ps1 -Page 'harness/rt_check.html?m=virtual-dj-ui&s=runVirtualDjUiTests'
 import {addToCrate, loadOnto} from '../lsdj/crate-ui.js';
+import {unpackFx} from '../lsdj/fx-model.js';
 import {virtualDecks, virtualDeckLink, virtualDeckTime, virtualDeckOutput} from '../emulator/virtual-decks.js';
 
 const $ = s => document.querySelector(s);
@@ -95,6 +96,25 @@ async function virtualDj() {
     const l = await virtualDeckLink(`virtual-dj-${n}`).live();
     assert(l.sync === 'midi' && l.playing, `virtual FM-1 ${n} plays on the DJ's MIDI clock: ${JSON.stringify({sync: l.sync, playing: l.playing, bpm: l.bpm})}`);
   }
+  step = 'effects';   /* the deck's Echo throw (held) and a kill pad reach its virtual FM-1's effects */
+  for (const n of [0, 1]) {
+    const l = virtualDeckLink(`virtual-dj-${n + 1}`), fxNow = async () => unpackFx(await l.fxGet());
+    const echo = [...deckBox(n).querySelectorAll('.dj-throw')][0];
+    assert(echo && !echo.disabled, `deck ${'AB'[n]} has its Echo throw`);
+    echo.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true}));   /* (a made-up pointer can't be captured) */
+    let f = null;
+    try { await until(async () => (f = await fxNow()).ch.every(c => c.send === 127) && f.echo.mix > 0, '', 4000); }
+    catch { throw Error(`deck ${'AB'[n]}'s Echo throw reaches its virtual FM-1: ${JSON.stringify(f && {send: f.ch.map(c => c.send), echo: f.echo})} | by ${[...deckBox(n).querySelectorAll('.dj-util select')].map(x => x.value)} | ${$('#dj-root .dj-status')?.textContent}`); }
+    echo.dispatchEvent(new KeyboardEvent('keyup', {key: ' ', bubbles: true}));
+    await until(async () => (f = await fxNow()).ch.every(c => c.send !== 127), `deck ${'AB'[n]}'s Echo let go: ${JSON.stringify(f?.ch.map(c => c.send))}`, 4000);
+    const pu1 = deckBox(n).querySelector('.dj-kill');
+    pu1.click();
+    let live = null;
+    try { await until(async () => ((live = await l.live()).mute & 1) === 1, '', 4000); }
+    catch { throw Error(`deck ${'AB'[n]}'s PU1 kill mutes it: mute ${live?.mute} | ${$('#dj-root .dj-status')?.textContent}`); }
+    pu1.click();
+    await until(async () => ((live = await l.live()).mute & 1) === 0, `deck ${'AB'[n]}'s PU1 back`, 4000);
+  }
   const shades = [...document.querySelectorAll('#dj-root .dj-deck canvas')].map(c => {
     const p = c.getContext('2d')?.getImageData(0, 0, c.width, c.height).data;
     return p ? new Set(Array.from({length: 400}, (_, i) => p[Math.floor(i * p.length / 400 / 4) * 4])).size : 0;
@@ -112,5 +132,5 @@ async function virtualDj() {
   assert([...picks[1].options].some(o => o.value === 'vstart:2'), 'it can be started again');
   picks[0].value = ''; picks[0].dispatchEvent(new Event('change'));
   await until(() => virtualDecks().length === 0, 'both stopped', 5000);
-  return `PASS virtual FM-1s on the DJ decks: two started (${startS} s), a crate cartridge loaded onto each (${times.join(' / ')} s, LSDj ${a.info.title}), both playing: ${speed} of real time on ${navigator.hardwareConcurrency} threads, stopped when emptied; a preset kept from the deck's strip`;
+  return `PASS virtual FM-1s on the DJ decks: two started (${startS} s), a crate cartridge loaded onto each (${times.join(' / ')} s, LSDj ${a.info.title}), both playing: ${speed} of real time on ${navigator.hardwareConcurrency} threads, stopped when emptied; a preset kept from the deck's strip; Echo throws and kills reach both`;
 }
