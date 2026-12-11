@@ -35,10 +35,10 @@ import {readOffsets as keyReads, songKeys} from './song-key.js';
 import {logEvent, logText, clearLog} from './conn-log.js';
 import {channelSteps, chainChannel, chainInfo, songInfo, chips as liveChips} from './dj-info.js';
 import {fromSlot, KEYS as PRESET_KEYS} from './presets.js';
-let tray3dOpen = store.get('dj-3d-open', '0') === '1', tray3d = null;   /* the 3D tray under the decks (sync3d) */
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const store = {get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* this visit */ } }};
+let tray3dOpen = store.get('dj-3d-open', '0') === '1', tray3d = null;   /* the 3D tray under the decks (sync3d) */
 const NAMES = ['A', 'B'];
 /* app.js: devices() -> [{key, label, fw}] (the FM-1s plugged in), linkFor(key) -> a Link or null, access() -> MIDIAccess
    or null, outputFor(key) -> the FM-1's MIDI output, takeClock() (Perform › Clock goes off: two clocks would fight),
