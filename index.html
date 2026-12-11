@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -289,7 +289,7 @@ body.pop-dj-fx-0 .dj-fx-tab-a,body.pop-dj-fx-1 .dj-fx-tab-b{display:none}
 .d3-chips{display:contents}
 .d3-chip{font:10px var(--font-data,ui-monospace,monospace);padding:1px 6px;border-radius:8px;background:color-mix(in srgb,var(--ink) 12%,transparent);white-space:nowrap}
 .d3-chip.on{background:#f2b84b;color:#1b1b1b}.d3-chip.play{background:#59e36f;color:#10210f}.d3-chip.mute{background:#7cc8ff;color:#0b1a26}
-.d3-view{position:relative;height:clamp(220px,40vh,420px);margin-top:22px}
+.d3-view{position:relative;height:max(220px,calc(50vh - 60px));margin-top:22px}   /* (half the screen with the crate's bar, Colin) */
 .d3-view canvas{display:block;outline:none;border:0;border-radius:0;max-width:none;image-rendering:auto;touch-action:none}
 .d3-note{position:absolute;left:8px;right:8px;bottom:6px;margin:0;color:var(--bad);font-size:12px}
 .dj-fx-panel{display:flex;flex-direction:column;gap:8px}
@@ -1080,16 +1080,20 @@ body:not(.connected):not(.dj) .pop-body{opacity:.5;pointer-events:none}
   body.perform.dj .dj-view-area{height:auto;flex:1 1 0;min-height:90px}
   body.perform.dj .dj-deck-mid{height:auto;flex:1 1 0;min-height:150px}   /* (the jog's smallest; under it the compact row, fitDeck) */
   body.perform.dj .dj-crate{flex:none;position:relative}
-  /* the 3D FM-1s in the crate's pane (0.9.98-dev.54): above its bar as the cards are, the height left and at least
-     280 px; the decks give way (their compact row, their own screen hidden: the 3D FM-1s show it) */
+  /* the 3D FM-1s in the crate's pane (0.9.98-dev.54): above its bar as the cards are, half the stage with its bar
+     (Colin: 50% of the screen while it is open); the decks give way (their compact row, their own screen hidden: the
+     3D FM-1s show it) */
   body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-grid{flex:0 1 auto}
-  body.perform.dj .dj-crate:has(>.dj-3d-row:not([hidden])){flex:1 1 280px;min-height:280px;display:flex;flex-direction:column-reverse}
+  body.perform.dj .dj-crate:has(>.dj-3d-row:not([hidden])){flex:0 0 calc(var(--sh)*.5);min-height:280px;display:flex;flex-direction:column-reverse}
   body.perform.dj .dj-crate>.dj-3d-row{flex:1;margin:0 0 6px}
   body.perform.dj .dj-3d-row{min-height:0}
   /* (the deck's own screen while its 3D FM-1 shows the same: the room goes to the 3D FM-1s; Rows stays) */
   body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-view-area:has(> .dj-view-box.screen){display:none}
   body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-top-panel:not(:has(.dj-view-box.rows)){flex:none;min-height:0}
   body.perform.dj .dj-3d .d3-view{height:auto;flex:1;min-height:0}
+  /* (and their utility line down to Throws by / Filter by: Play starts, counted on, Notes from and the FM-1's line come
+     back when 3D closes; the 3D FM-1s' own bar shows what the FM-1 says) */
+  body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-util :is(.dj-starton,.dj-notes,.dj-info){display:none}
   /* full screen: the cards take their own room above the crate's bar and the decks give way (their screens first):
      drawn over the decks, they covered PLAY / STOP, CUE and the jog (Colin's DJ test, 2026-11-17) */
   body.perform.dj .dj-crate.open{display:flex;flex-direction:column-reverse}
