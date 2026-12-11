@@ -277,9 +277,9 @@ body.pop-dj-fx-0 .dj-fx-tab-a,body.pop-dj-fx-1 .dj-fx-tab-b{display:none}
 @media (max-width:900px){.dj-grid.fx-columns{grid-template-columns:1fr}}
 /* (0.9.98-dev.54) the 3D tray (lsdj/dj-ui.js sync3d, lsdj/deck-3d.js): each FM-1 deck's FM-1 in 3D in the row under it,
    opened and put away from its bar above the crate's; the decks give way, as for the crate */
-.dj-3d-row{grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0}
+.dj-3d-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0;margin:6px 0 0}   /* (in the crate's pane, in the cards' place: dj-ui.js) */
 .dj-3d-row[hidden]{display:none}
-@media (max-width:900px){.dj-3d-row{grid-row:auto;grid-template-columns:1fr}}
+@media (max-width:900px){.dj-3d-row{grid-template-columns:1fr}}
 .dj-3d{position:relative;min-width:0;min-height:0;padding:0;margin:0;display:flex;flex-direction:column;border-radius:14px;border:1px solid var(--line);background:var(--card2);overflow:hidden}
 .dj-3d-none{margin:auto;padding:8px;text-align:center}
 /* its name, chips and Tilt in a thin strip over the top; the FM-1 face on below it, as big as fits */
@@ -1080,7 +1080,11 @@ body:not(.connected):not(.dj) .pop-body{opacity:.5;pointer-events:none}
   body.perform.dj .dj-view-area{height:auto;flex:1 1 0;min-height:90px}
   body.perform.dj .dj-deck-mid{height:auto;flex:1 1 0;min-height:150px}   /* (the jog's smallest; under it the compact row, fitDeck) */
   body.perform.dj .dj-crate{flex:none;position:relative}
-  body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-grid{grid-template-rows:auto minmax(150px,1fr)}   /* (the decks whole, the 3D FM-1s the height left) */
+  /* the 3D FM-1s in the crate's pane (0.9.98-dev.54): above its bar as the cards are, the height left and at least
+     280 px; the decks give way (their compact row, their own screen hidden: the 3D FM-1s show it) */
+  body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-grid{flex:0 1 auto}
+  body.perform.dj .dj-crate:has(>.dj-3d-row:not([hidden])){flex:1 1 280px;min-height:280px;display:flex;flex-direction:column-reverse}
+  body.perform.dj .dj-crate>.dj-3d-row{flex:1;margin:0 0 6px}
   body.perform.dj .dj-3d-row{min-height:0}
   /* (the deck's own screen while its 3D FM-1 shows the same: the room goes to the 3D FM-1s; Rows stays) */
   body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-view-area:has(> .dj-view-box.screen){display:none}

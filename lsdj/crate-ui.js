@@ -34,7 +34,7 @@ const store = {get: (k, d) => { try { return localStorage.getItem(k) ?? d; } cat
    dj-ui.js: decks() -> [{i, name, kind, key}], stop(i) (its clock, Play, Sync), assign(i, key), avoid(i) -> the
    other decks' and the mixer's port ids, loading(i, text | null, done, total), barButton() -> a button for the
    crate's bar or null (the 3D FM-1s', 0.9.98-dev.54), opened() (the cards opened: the 3D FM-1s put away, as they
-   share the room under the decks). */
+   share the room under the decks), pane() -> what shows in the cards' place instead (the 3D FM-1s) or null. */
 let app = {}, dj = {};
 export function setCrateHooks(a, d) { app = {...app, ...a}; dj = {...dj, ...d}; }
 
@@ -733,7 +733,7 @@ function placePop() {
 const deckTemplates = () => [...files.values()].filter(f => f.kind === DECK_KIND).sort((a, b) => b.added - a.added).map(f => ({id: f.id, ...templateInfo(f)}));
 
 /* ---- the crate: its bar (built once: the search keeps its focus), the cards (drawn again on any change) ---- */
-let listEl = null, grabsEl = null, countEl = null, setOpen = () => {};
+let listEl = null, grabsEl = null, countEl = null, setOpen = () => {}, setFullFn = () => {};
 function drawGrabs() {
   if (!grabsEl) return;
   const decks = fm1Decks();
@@ -828,6 +828,7 @@ export async function mountCrate(box) {
     fullBtn.textContent = on ? 'Back' : 'Full screen';
     fullBtn.classList.toggle('on', on); fullBtn.setAttribute('aria-pressed', String(on));
   };
+  setFullFn = setFull;
   const popCrate = async () => {
     const p = await popout();
     if (p.isOut('dj-crate')) return p.bringBack('dj-crate');
@@ -852,7 +853,7 @@ export async function mountCrate(box) {
         el('div', {className: 'crate-dl-menu'},
           btn(`All to share (${BURRITO} each, no LSDj)`, () => void shareAll(), {title: 'A file each to hand out, without LSDj: songs, label, deck art and their own kits'}),
           btn('All with LSDj (.gb + .sav)', exportAll, {title: 'A folder each with its .gb and .sav: for your own use'}))), grabsEl),
-    el('div', {className: 'crate-body'}, rowEl, statusEl), popEl);
+    el('div', {className: 'crate-body'}, rowEl, statusEl), dj.pane?.() || '', popEl);
   openCrate(store.get('dj-crate-open', '0') === '1');
   await refreshFiles();
   draw();
@@ -861,3 +862,9 @@ export async function mountCrate(box) {
 export const crateRedraw = () => draw();
 /* the cards opened or put away (dj-ui.js: the 3D FM-1s opened in their room) */
 export const crateOpen = on => setOpen(on);
+/* the crate back in its place under the decks: not full screen, not in its own window (the 3D FM-1s use its pane) */
+export async function crateHome() {
+  setFullFn(false);
+  const p = await popout();
+  if (p.isOut('dj-crate')) p.bringBack('dj-crate');
+}
