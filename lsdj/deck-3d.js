@@ -43,16 +43,18 @@ class View {
     const doc = box.ownerDocument, make = (tag, props = {}, ...kids) => { const e = Object.assign(doc.createElement(tag), props); e.append(...kids); return e; };
     this.chips = make('span', {className: 'd3-chips'});
     this.chips.setAttribute('role', 'status');
-    const flatBtn = make('button', {type: 'button', textContent: 'Face on', title: 'Look at its face straight on'});
-    flatBtn.setAttribute('aria-pressed', 'false');
-    flatBtn.onclick = () => { const on = flatBtn.getAttribute('aria-pressed') !== 'true'; flatBtn.setAttribute('aria-pressed', String(on)); this.panel?.front(on); };
+    /* face on from the start (Colin); Tilt: the 3D look. Its name, the chips and Tilt over the top of the picture,
+       so the FM-1 gets all of the room */
+    const tiltBtn = make('button', {type: 'button', textContent: 'Tilt', title: 'Tilt it back for the 3D look (again: face on)'});
+    tiltBtn.setAttribute('aria-pressed', 'false');
+    tiltBtn.onclick = () => { const on = tiltBtn.getAttribute('aria-pressed') !== 'true'; tiltBtn.setAttribute('aria-pressed', String(on)); this.panel?.front(!on); };
     this.host = make('div', {className: 'd3-view fill'});   /* (fill: the 3D FM-1 as big as the box: emulator/panel.js) */
-    box.replaceChildren(make('div', {className: 'd3-bar'}, make('b', {textContent: opts.title}), this.chips, make('span', {className: 'd3-gap'}), flatBtn), this.host);
+    box.replaceChildren(this.host, make('div', {className: 'd3-bar'}, make('b', {textContent: opts.title}), this.chips, make('span', {className: 'd3-gap'}), tiltBtn));
     const controls = {key: (s, id, down) => this.key(s, id, down), turn: (i, c) => this.turn(i, c), pot: d => this.turnPot(d),
       keydown: e => this.keydown(e), keyup: e => this.keyup(e), releaseAll: () => this.releaseAll()};
     createPanel(this.host, null, controls, e => this.note(String(e?.message || e))).then(p => {
       if (this.closed) { p.dispose(); return; }
-      this.panel = p; p.lsdj(true); this.draw(); this.frame();
+      this.panel = p; p.lsdj(true); p.front(true); this.draw(); this.frame();
     }, e => this.note(`The 3D FM-1 didn't start: ${e.message}`));
   }
   note(text) {

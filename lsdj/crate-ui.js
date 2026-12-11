@@ -32,7 +32,9 @@ const store = {get: (k, d) => { try { return localStorage.getItem(k) ?? d; } cat
    readRom(key, pr), sendSave(key, bytes, name, pr), info(key) -> the link's INFO, volumeFull(key), cartInfo(key) -> its
    CART_INFO (which LSDj it has).
    dj-ui.js: decks() -> [{i, name, kind, key}], stop(i) (its clock, Play, Sync), assign(i, key), avoid(i) -> the
-   other decks' and the mixer's port ids, loading(i, text | null, done, total). */
+   other decks' and the mixer's port ids, loading(i, text | null, done, total), barButton() -> a button for the
+   crate's bar or null (the 3D FM-1s', 0.9.98-dev.54), opened() (the cards opened: the 3D FM-1s put away, as they
+   share the room under the decks). */
 let app = {}, dj = {};
 export function setCrateHooks(a, d) { app = {...app, ...a}; dj = {...dj, ...d}; }
 
@@ -814,6 +816,7 @@ export async function mountCrate(box) {
     root.classList.toggle('open', on); store.set('dj-crate-open', on ? '1' : '0');
     toggle.textContent = on ? 'Crate ▾' : 'Crate ▸'; toggle.setAttribute('aria-expanded', String(on));
     toggle.title = on ? 'Put the cards away' : 'Show the cards';
+    if (on && !root.classList.contains('full')) dj.opened?.();
   };
   setOpen = openCrate;
   const fullBtn = btn('Full screen', () => setFull(!root.classList.contains('full')), {title: 'The crate over the whole window, its cards bigger (again, or Esc: back)'});
@@ -842,7 +845,7 @@ export async function mountCrate(box) {
   root.addEventListener('click', e => { if (root.ownerDocument !== document) mountCrate.away?.(e); }, true);   /* (in its own window) */
   root.ownerDocument.defaultView?.addEventListener('resize', () => placePop());
   root.replaceChildren(
-    el('div', {className: 'crate-top'}, toggle, el('div', {className: 'seg crate-modes', role: 'group', ariaLabel: 'Where the crate shows'}, fullBtn, popBtn), countEl, views, search, sorter,
+    el('div', {className: 'crate-top'}, toggle, dj.barButton?.() || '', el('div', {className: 'seg crate-modes', role: 'group', ariaLabel: 'Where the crate shows'}, fullBtn, popBtn), countEl, views, search, sorter,
       btn('Open files…', () => pick.click(), {title: `An LSDj (.gb) and its songs (.sav): pick both (the same name pairs them), or a .sav alone and choose its LSDj; or a shared cartridge or deck template (${BURRITO}). Kept in this browser only`}), pick,
       btn('Make carts in Build →', () => { location.hash = '#studio'; }, {className: 'crate-new', title: 'Studio › Build: your songs, saves, projects and LSDj files made into cartridges, each holding only the kits its songs play; add them to this crate from there'}),
       el('details', {className: 'crate-dl crate-export'}, el('summary', {textContent: 'Export cartridges', title: 'Every whole cartridge in a .zip'}),
@@ -856,3 +859,5 @@ export async function mountCrate(box) {
   document.addEventListener('kit-library', () => void refreshFiles().then(() => { draw(); dj.artChanged?.(); }));
 }
 export const crateRedraw = () => draw();
+/* the cards opened or put away (dj-ui.js: the 3D FM-1s opened in their room) */
+export const crateOpen = on => setOpen(on);

@@ -26,7 +26,7 @@ import {unpackFx, packFx, unpackReverb, packReverb, packReverbSends, CHANNELS, f
 import {fxPanel} from './dj-fx.js';
 import {popOut, bringBack, isOut} from './popout.js';
 import {pageColours} from './page-theme.js';
-import {mountCrate, setCrateHooks, dropOnDeck, crateRedraw, heldDeckArt, CRATE_TYPE} from './crate-ui.js';
+import {mountCrate, setCrateHooks, dropOnDeck, crateRedraw, crateOpen, heldDeckArt, CRATE_TYPE} from './crate-ui.js';
 import {paintDeckArt} from './deck-art.js';
 import {timeLeft} from './crate.js';
 import {FULL_LSDJ} from './lsdj-rom.js';
@@ -1031,10 +1031,12 @@ function sync3d(d) {
 function setTray3d(on) {
   tray3dOpen = on; store.set('dj-3d-open', on ? '1' : '0');
   if (tray3d) {
-    tray3d.slots.forEach(s => { s.hidden = !on; });
-    tray3d.toggle.textContent = on ? '3D FM-1s ▾' : '3D FM-1s ▸';
+    tray3d.row.hidden = !on;
+    tray3d.toggle.textContent = on ? '3D ▾' : '3D ▸';
+    tray3d.toggle.classList.toggle('on', on);
     tray3d.toggle.setAttribute('aria-expanded', String(on));
-    tray3d.toggle.title = on ? 'Put the 3D FM-1s away' : 'Each FM-1 deck\'s FM-1 in 3D under it: play its keys, buttons and knobs, see its lights and what its knobs do';
+    tray3d.toggle.title = on ? 'Put the 3D FM-1s away' : 'Each FM-1 deck\'s FM-1 in 3D under it, in the cards\' room: play its keys, buttons and knobs, see its lights and what its knobs do';
+    if (on) crateOpen(false);   /* (the cards put away: they share the room under the decks) */
   }
   decks.forEach(d => { if (d.kind === 'fm1') drawDeck(d); deckScreen(d); });   /* (Rows keeps its screen for the 3D FM-1) */
 }
@@ -2032,11 +2034,12 @@ export function mountDj(box) {
     return d.ui.fxBox;
   };
   const deckA = deckBox(decks[0]), deckB = deckBox(decks[1]);
-  /* the 3D tray: a slot under each deck (row 2 of the decks' grid, index.html .dj-3d), its bar above the crate's */
+  /* the 3D tray: a slot under each deck (row 2 of the decks' grid, index.html .dj-3d), its button on the crate's bar */
   for (const d of decks) { d.v3d?.close(); d.v3d = null; d.v3dKey = null; }
-  const toggle3d = btn('', () => setTray3d(!tray3dOpen), {className: 'dj-3d-toggle'});
-  tray3d = {toggle: toggle3d, bar: el('div', {className: 'dj-3d-bar'}, toggle3d),
-    slots: decks.map(d => el('section', {className: `dj-3d dj-3d-${NAMES[d.i].toLowerCase()}`, ariaLabel: `Deck ${NAMES[d.i]}'s FM-1 in 3D`, hidden: true}))};
+  const toggle3d = btn('', () => setTray3d(!tray3dOpen), {className: 'crate-toggle dj-3d-toggle'});
+  tray3d = {toggle: toggle3d,
+    slots: decks.map(d => el('section', {className: `dj-3d dj-3d-${NAMES[d.i].toLowerCase()}`, ariaLabel: `Deck ${NAMES[d.i]}'s FM-1 in 3D`}))};
+  tray3d.row = el('div', {className: 'dj-3d-row', hidden: true}, ...tray3d.slots);   /* (across the decks' grid, half under each deck) */
   const viewBtn = (v, text) => btn(text, () => setFxView(v), {className: fxView === v ? 'on' : '', ariaPressed: String(fxView === v)});
   const fxViews = el('div', {className: 'seg dj-fx-views', role: 'group', ariaLabel: 'FX panels'}, viewBtn('drawers', 'Drawers'), viewBtn('columns', 'Columns'));
   fxViews.querySelectorAll('button').forEach((b, n) => { b.dataset.fxView = n ? 'columns' : 'drawers'; });
@@ -2046,8 +2049,7 @@ export function mountDj(box) {
       el('label', {className: 'hint', title: 'The DJ layout\'s own colours: its background and the master and mixer. FM-1 decks keep their FM-1\'s theme.'}, 'DJ colours ', themePick)),
     el('section', {className: 'dj-master', ariaLabel: 'Master tempo'}),
     el('div', {className: `dj-grid${fxView === 'columns' ? ' fx-columns' : ''}`}, fxBox(decks[0]), deckA, el('section', {className: 'dj-mixer', ariaLabel: 'Mixer'}), deckB, fxBox(decks[1]),
-      decks[0].ui.fxTab, decks[1].ui.fxTab, ...tray3d.slots),
-    tray3d.bar,
+      decks[0].ui.fxTab, decks[1].ui.fxTab, tray3d.row),
     crateBox = el('section', {className: 'dj-crate', ariaLabel: 'Crate'}),   /* (at the bottom of the page, under the decks: Colin) */
   );
   setTray3d(tray3dOpen);
@@ -2196,6 +2198,8 @@ let lastSeen = '';
    cover while one loads */
 let crateBox = null;
 setCrateHooks({}, {
+  barButton: () => tray3d?.toggle || null,   /* (the 3D FM-1s' button on the crate's bar) */
+  opened: () => { if (tray3dOpen) setTray3d(false); },   /* (the cards and the 3D FM-1s share the room under the decks) */
   decks: () => decks.map(d => ({i: d.i, name: NAMES[d.i], kind: d.kind, key: d.key || null})),
   held: i => heldSav(decks[i])?.crc ?? null,   /* (the crate's ON A / ON B: the checksum of the .sav that deck's FM-1 holds) */
   artChanged: () => decks.forEach(paintArt),   /* (a card's deck template chosen or changed) */

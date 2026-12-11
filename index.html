@@ -277,22 +277,20 @@ body.pop-dj-fx-0 .dj-fx-tab-a,body.pop-dj-fx-1 .dj-fx-tab-b{display:none}
 @media (max-width:900px){.dj-grid.fx-columns{grid-template-columns:1fr}}
 /* (0.9.98-dev.54) the 3D tray (lsdj/dj-ui.js sync3d, lsdj/deck-3d.js): each FM-1 deck's FM-1 in 3D in the row under it,
    opened and put away from its bar above the crate's; the decks give way, as for the crate */
-.dj-3d{grid-row:2;grid-column:1;min-width:0;display:flex;flex-direction:column;padding:6px 8px;border-radius:14px;border:1px solid var(--line);background:var(--card2)}
-.dj-3d-b{grid-column:3}
-.dj-grid.fx-columns>.dj-3d-a{grid-column:2}.dj-grid.fx-columns>.dj-3d-b{grid-column:4}
-.dj-3d[hidden]{display:none}
-@media (max-width:900px){.dj-3d,.dj-grid.fx-columns>.dj-3d-a,.dj-grid.fx-columns>.dj-3d-b{grid-row:auto;grid-column:auto}}
-.dj-3d-none{margin:auto;text-align:center}
-.dj-3d-bar{margin:8px 0 0;padding:4px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card2)}
-.dj-3d-toggle{font-weight:700;padding:6px 12px}
-.d3-bar{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:12px}
-.d3-bar b{font-size:13px;margin-right:4px}.d3-gap{flex:1}
-.d3-bar button{padding:2px 8px;min-height:0;font-size:12px}
+.dj-3d-row{grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0}
+.dj-3d-row[hidden]{display:none}
+@media (max-width:900px){.dj-3d-row{grid-row:auto;grid-template-columns:1fr}}
+.dj-3d{position:relative;min-width:0;min-height:0;padding:0;margin:0;display:flex;flex-direction:column;border-radius:14px;border:1px solid var(--line);background:var(--card2);overflow:hidden}
+.dj-3d-none{margin:auto;padding:8px;text-align:center}
+/* its name, chips and Tilt in a thin strip over the top; the FM-1 face on below it, as big as fits */
+.d3-bar{position:absolute;top:0;left:0;right:0;height:22px;display:flex;flex-wrap:nowrap;gap:4px;align-items:center;padding:0 6px;font-size:11px;overflow:hidden;z-index:1}
+.d3-bar b{font-size:11px;margin-right:2px;white-space:nowrap}.d3-gap{flex:1}
+.d3-bar button{padding:0 8px;min-height:0;height:18px;font-size:11px;line-height:1}
 .d3-chips{display:contents}
-.d3-chip{font:11px var(--font-data,ui-monospace,monospace);padding:1px 7px;border-radius:9px;background:color-mix(in srgb,var(--ink) 12%,transparent);white-space:nowrap}
+.d3-chip{font:10px var(--font-data,ui-monospace,monospace);padding:1px 6px;border-radius:8px;background:color-mix(in srgb,var(--ink) 12%,transparent);white-space:nowrap}
 .d3-chip.on{background:#f2b84b;color:#1b1b1b}.d3-chip.play{background:#59e36f;color:#10210f}.d3-chip.mute{background:#7cc8ff;color:#0b1a26}
-.d3-view{position:relative;height:clamp(200px,32vh,340px);margin-top:4px}
-.d3-view canvas{display:block;outline:none}
+.d3-view{position:relative;height:clamp(220px,40vh,420px);margin-top:22px}
+.d3-view canvas{display:block;outline:none;border:0;border-radius:0;max-width:none;image-rendering:auto;touch-action:none}
 .d3-note{position:absolute;left:8px;right:8px;bottom:6px;margin:0;color:var(--bad);font-size:12px}
 .dj-fx-panel{display:flex;flex-direction:column;gap:8px}
 .dj-fx-head{display:flex;align-items:center;gap:6px}
@@ -1082,12 +1080,11 @@ body:not(.connected):not(.dj) .pop-body{opacity:.5;pointer-events:none}
   body.perform.dj .dj-view-area{height:auto;flex:1 1 0;min-height:90px}
   body.perform.dj .dj-deck-mid{height:auto;flex:1 1 0;min-height:150px}   /* (the jog's smallest; under it the compact row, fitDeck) */
   body.perform.dj .dj-crate{flex:none;position:relative}
-  body.perform.dj .dj-3d-bar{flex:none}   /* (0.9.98-dev.54: the 3D tray's bar; its FM-1s take row 2 of the decks' grid) */
-  body.perform.dj #dj-root:has(.dj-3d:not([hidden])) .dj-grid{grid-template-rows:auto minmax(150px,1fr)}   /* (the decks whole, the 3D FM-1s the height left) */
-  body.perform.dj .dj-3d{min-height:0}
+  body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-grid{grid-template-rows:auto minmax(150px,1fr)}   /* (the decks whole, the 3D FM-1s the height left) */
+  body.perform.dj .dj-3d-row{min-height:0}
   /* (the deck's own screen while its 3D FM-1 shows the same: the room goes to the 3D FM-1s; Rows stays) */
-  body.perform.dj #dj-root:has(.dj-3d:not([hidden])) .dj-view-area:has(> .dj-view-box.screen){display:none}
-  body.perform.dj #dj-root:has(.dj-3d:not([hidden])) .dj-top-panel:not(:has(.dj-view-box.rows)){flex:none;min-height:0}
+  body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-view-area:has(> .dj-view-box.screen){display:none}
+  body.perform.dj #dj-root:has(.dj-3d-row:not([hidden])) .dj-top-panel:not(:has(.dj-view-box.rows)){flex:none;min-height:0}
   body.perform.dj .dj-3d .d3-view{height:auto;flex:1;min-height:0}
   /* full screen: the cards take their own room above the crate's bar and the decks give way (their screens first):
      drawn over the decks, they covered PLAY / STOP, CUE and the jog (Colin's DJ test, 2026-11-17) */
@@ -1308,7 +1305,6 @@ select{max-width:100%}
   .dj-more{margin-left:auto;font-size:18px;line-height:1}
   #dj-root.more .dj-more{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
   .dj-grid,.dj-grid.fx-columns{grid-template-columns:minmax(0,1fr) 116px minmax(0,1fr);gap:6px;padding:6px;border-radius:12px}
-  .dj-grid.fx-columns>.dj-3d-a{grid-column:1}.dj-grid.fx-columns>.dj-3d-b{grid-column:3}
   .d3-view{height:clamp(160px,40vh,240px)}
   .dj-deck,.dj-mixer{padding:6px}
   .dj-deck-head{gap:4px;margin:0 0 4px}
@@ -1509,7 +1505,7 @@ body.popped .crate-toggle{display:none}
    - on a deck whose controls don't fit its height with the jog at its smallest (.compact, dj-ui.js fitDeck).
    The decks never scroll and never show a scroll bar: the jog gives way first, then this row. */
 @media (min-width:961px){
-  :is(#dj-root .dj-deck.compact,body:not(.pop-dj-crate):has(#dj-root .dj-crate.open:not(.full)) #dj-root .dj-deck,#dj-root:has(.dj-3d:not([hidden])) .dj-deck){
+  :is(#dj-root .dj-deck.compact,body:not(.pop-dj-crate):has(#dj-root .dj-crate.open:not(.full)) #dj-root .dj-deck,#dj-root:has(.dj-3d-row:not([hidden])) .dj-deck){
     & .dj-jogwheel,& .dj-range,& .dj-pitch-wrap,& .dj-cue-row,& .dj-round-wrap .dj-small{display:none}
     & .dj-deck-mid{display:flex;align-items:center;justify-content:space-between;gap:8px;height:auto;min-height:0;flex:none;container-type:normal}
     & .dj-left{flex-direction:row;align-items:center;gap:8px}
