@@ -13,7 +13,7 @@ import {backupSongs} from './backups.js';
 import {fm1Numbers} from './fm1-numbers.js';
 import {CHANNELS, pagesForFx, PARAM, paramGet, paramSet, valueText, channelSummary, unpackFx, packFx, unpackReverb, packReverb, packReverbSends, PRESETS, THEMES, COLOR_NAMES, toHex, fromHex,
         SETTINGS, unpackSettings, packSettings, MIDI_SETTINGS, MIDI_CC_MAP, unpackMidi, packMidi, CUSTOM_THEME, isMasterPage,
-        firmwareNumber, FEATURES, SCREEN_RATE_60, unpackFeatures, packFeatures, effectActive, choicesFor} from './fx-model.js';
+        firmwareNumber, FEATURES, SCREEN_RATE_60, SCREEN_RATE_ORDER, unpackFeatures, packFeatures, effectActive, choicesFor} from './fx-model.js';
 import {fxDiagram, pageFor} from './fx-diagram.js';
 import {zipStore} from './zip.js';
 import {startClock, startRelay, clampBpm} from './midiclock.js';
@@ -40,7 +40,7 @@ const say = (id, text, cls = 'hint') => {
 let hasPresets = false;   // the FM-1 in use has presets (INFO, 0.9.98-dev.6)
 let fx98 = false;   // the FM-1 in use takes the 0.9.98 effect choices (INFO; fx-model.js choicesFor)
 let hasUsbVol = false;   // the FM-1 in use has the USB audio level switch (INFO, 0.9.98-dev.15)
-let hasOutput = false, hasRate60 = false;   // ... and the OUTPUT setting (INFO, 0.9.98-dev.48)
+let hasOutput = false, hasRate60 = false, hasRateOrder = false;   // ... and the OUTPUT setting (INFO, 0.9.98-dev.48)
 const hear = new Hear(globalThis, {   // Hear it here (below): the FM-1's USB sound on this computer; its input kept per MIDI port
   get: port => { try { return localStorage.getItem('lsdj-burrito-hear-in:' + port); } catch { return null; } },
   set: (port, id) => { try { if (id) localStorage.setItem('lsdj-burrito-hear-in:' + port, id); else localStorage.removeItem('lsdj-burrito-hear-in:' + port); } catch { /* this visit only */ } }});
@@ -103,7 +103,7 @@ async function connectOnce(input, output, how, fast) {
   try {
     const info = await link.info();
     if (info.protocol !== 1) throw new LinkError(`This page speaks link version 1; the FM-1 speaks ${info.protocol}. Update the page or the firmware.`);
-    fwId = info.firmware; fwNum = firmwareNumber(info.firmware); hasPresets = info.presets; fx98 = !!info.fx98; hasUsbVol = !!info.usbVol; hasOutput = !!info.output; hasRate60 = !!info.rate60;
+    fwId = info.firmware; fwNum = firmwareNumber(info.firmware); hasPresets = info.presets; fx98 = !!info.fx98; hasUsbVol = !!info.usbVol; hasOutput = !!info.output; hasRate60 = !!info.rate60; hasRateOrder = !!info.rateOrder;
     muteOk = fwNum >= 977;   // MUTE_SET: FM-1_977 and newer
     say('device', (virtual ? `Connected to the virtual FM-1 (the emulator on this page, not a device): ` : `Connected over ${how}: `) +
       `${info.firmware} running ${info.title || 'a game'}` + (info.liveKnown ? '' : ` (live data needs ${FULL_LSDJ})`), 'ok');
@@ -2059,7 +2059,7 @@ function buildSettings() {
     }
     if (fwNum >= 989) {   // SCREEN RATE under CPU meter, as on the FM-1 (SETTINGS / DISPLAY)
       const sr = document.createElement('div'), meter = box.querySelector('select[data-key="meter"]')?.parentElement;
-      selects(sr, FEATURES.filter(f => f.key === 'screenRate').map(f => hasRate60 ? {...f, ...SCREEN_RATE_60} : f), features);   // (dev.51)
+      selects(sr, FEATURES.filter(f => f.key === 'screenRate').map(f => hasRate60 ? {...f, ...(hasRateOrder ? SCREEN_RATE_ORDER : SCREEN_RATE_60)} : f), features);   // (dev.51; dev.55 the order AUTO / 10 / 20 / 30)
       if (meter) meter.after(...sr.children); else box.append(...sr.children);
     }
   }

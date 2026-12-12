@@ -409,6 +409,9 @@ export function packSettings(o) {
    aiming for every frame (fewer while CPU1 is busy, the sound first) */
 export const SCREEN_RATE_60 = {name: 'FM-1 screen: pictures a second at most (it draws only what changed; fewer while the sound needs CPU1)',
   choices: ['Auto (up to 60, fewer when busy)', '30', '20', '10']};
+/* 0.9.98-dev.55 (INFO rateOrder): the same in the order the FM-1 now keeps, AUTO / 10 / 20 / 30 (a choice saved before
+   dev.51 keeps about its meaning) */
+export const SCREEN_RATE_ORDER = {...SCREEN_RATE_60, choices: ['Auto (up to 60, fewer when busy)', '10', '20', '30']};
 export const FEATURES = [
   {key: 'pageWrap', bits: [0, 1], name: 'FX pages: SELECT goes round', choices: ['Off (stops at the first and last)', 'On']},
   {key: 'greyMuted', bits: [1, 1], name: 'Muted channel: FX panel grey', choices: ['Off', 'On'], def: 1},

@@ -805,7 +805,8 @@ export function infoFrom(d) {
     usbVol: !!(d[34] & 64),   /* 0.9.98-dev.15: USB audio and its level switch (FEAT usbAudio) */
     output: !!(d[34] & 128),   /* 0.9.98-dev.48: the OUTPUT setting (settings bits 18-19) */
     build: d.length >= 39 ? rd32(d, 35) : null,   /* 0.9.98-dev.9: the build ID (template.json build_id); null before */
-    rate60: d.length >= 40 && !!(d[39] & 1)};     /* 0.9.98-dev.51: SCREEN RATE is AUTO / 30 / 20 / 10 (before 10 / 15 / 20 / 30) */
+    rate60: d.length >= 40 && !!(d[39] & 1),     /* 0.9.98-dev.51: SCREEN RATE is AUTO / 30 / 20 / 10 (before 10 / 15 / 20 / 30) */
+    rateOrder: d.length >= 40 && !!(d[39] & 4)};   /* 0.9.98-dev.55: AUTO / 10 / 20 / 30 */
 }
 
 /* The reset cause restartInfo() carries (P3_RST_SRC p3, RST_SRC rst, as the FM-1 read them at boot) in words:
