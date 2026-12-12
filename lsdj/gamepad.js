@@ -43,7 +43,11 @@ const BUTTON_NAMES = ['A / Cross (bottom)', 'B / Circle (right)', 'X / Square (l
 const AXIS_NAMES = [['Left stick left', 'Left stick right'], ['Left stick up', 'Left stick down'],
   ['Right stick left', 'Right stick right'], ['Right stick up', 'Right stick down']];
 const HAT_NAMES = {u: 'up', d: 'down', l: 'left', r: 'right'};
-const CODE = /^(?:b(\d{1,2})|a(\d{1,2})([+-])|h(\d{1,2})([udlr]))$/;
+const WHOLE_NAMES = ['Left stick left–right', 'Left stick up–down', 'Right stick left–right', 'Right stick up–down'];
+const CODE = /^(?:b(\d{1,2})|a(\d{1,2})([+-])|h(\d{1,2})([udlr])|x(\d{1,2}))$/;
+/* 'x<n>': a whole axis, both ways (a crossfader on a stick): only for what takes a value (lsdj/pad-bind.js), never
+   a Game Boy button, so a Game Boy map (cleanMap) never keeps one */
+export const isWholeAxis = code => /^x\d{1,2}$/.test(code || '');
 
 /* "b9" -> "Menu / Start / Options", "a1-" -> "Left stick up"; on a controller without the standard layout the
    numbers as Windows' game controller settings count them: "b3" -> "Button 4", "a1-" -> "Axis 2 −" */
@@ -52,6 +56,7 @@ export function inputName(code, standard = true) {
   if (!m) return '';
   if (m[1] !== undefined) return (standard && BUTTON_NAMES[+m[1]]) || `Button ${+m[1] + 1}`;
   if (m[2] !== undefined) return (standard && AXIS_NAMES[+m[2]]?.[m[3] === '+' ? 1 : 0]) || `Axis ${+m[2] + 1} ${m[3] === '+' ? '+' : '−'}`;
+  if (m[6] !== undefined) return (standard && WHOLE_NAMES[+m[6]]) || `Axis ${+m[6] + 1} (both ways)`;
   return `D-pad ${HAT_NAMES[m[5]]}`;
 }
 const down = b => !!b && (typeof b === 'object' ? b.pressed || b.value > 0.5 : b > 0.5);
@@ -90,6 +95,7 @@ function held(gp, code, cal) {
   const m = CODE.exec(code);
   if (!m) return false;
   if (m[1] !== undefined) return down(gp.buttons?.[+m[1]]);
+  if (m[6] !== undefined) return false;   /* (a whole axis holds nothing: it has a value) */
   if (m[4] !== undefined) { const v = gp.axes?.[+m[4]]; return isHat(cal, +m[4], v ?? 0) && hatDirs(v).includes(m[5]); }
   const i = +m[2], v = gp.axes?.[i] ?? 0;
   if (isHat(cal, i, v)) return false;
@@ -100,7 +106,7 @@ function held(gp, code, cal) {
 export function cleanMap(map, def = DEFAULT_MAP) {
   const out = {};
   for (const k of GB_ORDER) {
-    const v = map && Array.isArray(map[k]) ? map[k].filter(c => typeof c === 'string' && CODE.test(c)).slice(0, SLOTS) : null;
+    const v = map && Array.isArray(map[k]) ? map[k].filter(c => typeof c === 'string' && CODE.test(c) && !isWholeAxis(c)).slice(0, SLOTS) : null;
     out[k] = v ?? def[k].slice();
   }
   return out;
@@ -118,6 +124,42 @@ export function assign(map, gb, slot, code, def = DEFAULT_MAP) {
 }
 /* The Game Boy buttons that also had code, before it moved to gb */
 export const takenFrom = (map, gb, code) => (code ? GB_ORDER.filter(k => k !== gb && (map?.[k] || []).includes(code)) : []);
+
+/* How far an input is pressed, 0..1, for what takes a value (lsdj/pad-bind.js): a button its pressure (a trigger part
+   way; a button that only says "pressed" 1), a hat 0 or 1, a direction how far past its rest towards its end, a whole
+   axis 0 at one end and 1 at the other (0.5 in the middle) */
+export function inputValue(gp, code, cal = null) {
+  const m = CODE.exec(code || '');
+  if (!m || !gp || gp.connected === false) return 0;
+  const clamp = v => Math.max(0, Math.min(1, v));
+  if (m[1] !== undefined) {
+    const b = gp.buttons?.[+m[1]];
+    if (b == null) return 0;
+    if (typeof b !== 'object') return clamp(b);
+    return b.pressed && !(b.value > 0) ? 1 : clamp(b.value || 0);
+  }
+  if (m[4] !== undefined) return held(gp, code, cal) ? 1 : 0;
+  if (m[6] !== undefined) { const v = gp.axes?.[+m[6]]; return typeof v === 'number' && Math.abs(v) <= 1 ? clamp((v + 1) / 2) : 0.5; }
+  const i = +m[2], v = gp.axes?.[i] ?? 0;
+  if (isHat(cal, i, v)) return 0;
+  const rest = cal?.rest?.[i] ?? 0, span = m[3] === '+' ? 1 - rest : 1 + rest;
+  return span > 0.05 ? clamp((m[3] === '+' ? v - rest : rest - v) / span) : 0;
+}
+/* Is code held now (a whole axis never is), for lsdj/pad-bind.js */
+export const inputHeld = (gp, code, cal = null) => !!gp && gp.connected !== false && held(gp, code, cal);
+
+/* Who plays a controller: a 3D FM-1 window (lsdj/deck-3d.js) takes one for itself, so the page's Controller
+   (startGamepad) leaves it alone and one press never goes out twice. By the controller's index|id (two alike share
+   an id). */
+const claims = new Map();
+export const padKey = p => `${p?.index ?? 0}|${p?.id ?? ''}`;
+export function claimPad(key, owner) { claims.set(key, owner); }
+export function releasePad(key, owner) { if (claims.get(key) === owner) claims.delete(key); }
+export const claimedBy = key => claims.get(key) ?? null;
+/* Each controller's calibration (calibrate), shared by everyone reading it, by padKey */
+const sharedCals = new Map();
+export function sharedCal(p, t = 0) { const k = padKey(p); const c = calibrate(p, sharedCals.get(k), t); sharedCals.set(k, c); return c; }
+export function recentreShared(p) { const k = padKey(p); sharedCals.set(k, recentre(p, sharedCals.get(k))); }
 
 /* Saved in this browser (localStorage), as a viewer's own preference; any failure gives the defaults. */
 function readJson(store, key) { try { const s = store?.getItem(key); return s ? JSON.parse(s) : null; } catch { return null; } }
@@ -200,7 +242,7 @@ export function startGamepad({send, status = () => {}, canSend = () => true, get
   const say = t => { if (t !== shown) { shown = t; status(t); } };
   const calOf = p => { const k = `${p.index}|${p.id}`; const c = calibrate(p, cals.get(k), now()); cals.set(k, c); return c; };
   const infoOf = p => ({id: p.id, name: padName(p), standard: p.mapping === 'standard', index: p.index ?? 0, hat: firstHat(calOf(p))});
-  const pads = () => [...(nav?.getGamepads?.() || [])].filter(p => p && p.connected !== false);
+  const pads = () => [...(nav?.getGamepads?.() || [])].filter(p => p && p.connected !== false && !claims.has(padKey(p)));
   const tick = () => {
     if (stopped) return;
     const all = visible() ? pads() : [];
@@ -214,6 +256,7 @@ export function startGamepad({send, status = () => {}, canSend = () => true, get
       : u && pick && !chosen.length ? `Game controller: the one chosen is not connected, so ${named} play${used.length > 1 ? '' : 's'} LSDj on the FM-1.`
       : u ? `Game controller: ${named}. It plays LSDj on the FM-1.${used.some(p => p.mapping !== 'standard')
         ? ` ${used.length > 1 ? 'One has' : 'It has'} no standard layout: check its buttons below (Pressed now shows what it sends).` : ''}`
+      : claims.size ? `Game controller: ${[...new Set(claims.values())].join(' and ')} in the DJ layout's 3D FM-1s ${claims.size > 1 ? 'use the ones' : 'uses the one'} connected (its Pad button).`
       : 'Game controller: none seen yet. Connect one (USB, or Bluetooth to this device) and press a button on it: browsers show a controller only after a button press.');
     const now_ = used.flatMap(p => heldInputs(p, calOf(p)));
     const hs = JSON.stringify([now_, u?.id ?? null]);

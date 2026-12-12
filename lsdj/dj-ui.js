@@ -1025,8 +1025,22 @@ function sync3d(d) {
     d.v3d = m.mountDeck3d(slot, {title: `${NAMES[d.i]} · ${label}`,
       link: () => mine() ? hooks.linkFor(key) : null,
       screen: () => mine() && d.scrOk && d.scr ? d.ui?.screen : null,
-      live: () => mine() ? d.live : null, fx: () => mine() ? fxOf(d) : null, fw: () => fwOf(d)});
+      live: () => mine() ? d.live : null, fx: () => mine() ? fxOf(d) : null, fw: () => fwOf(d),
+      pad: {deckIndex: d.i, deckNames: NAMES, link: () => mine() ? hooks.linkFor(key) : null, deckApi: padDeck, act: padAct,
+        midiOuts: () => [...(hooks.access()?.outputs?.values() || [])]}});
   }, e => { if (d.v3dKey === key) slot.replaceChildren(el('p', {className: 'hint dj-3d-none', textContent: `The 3D FM-1 did not load (${e.message || e}).`})); });
+}
+/* (2026-12-11) a game controller in a 3D window (lsdj/pad-ui.js) reaches either deck: its 3D FM-1 (the FM-1's keys
+   and knobs), its link (Game Boy buttons), its MIDI output, and the DJ layout's actions as the mixer's MIDI learn does */
+function padDeck(i) {
+  const d = decks[i];
+  if (!d?.key) return {};
+  return {view: d.kind === 'fm1' ? d.v3d : null, link: d.kind === 'fm1' ? hooks.linkFor(d.key) : null, out: deckOut(d)};
+}
+function padAct(a) {
+  if (!shown) return;
+  if (a.act === 'fader') { if (a.deck == null) return; a = {...a, ch: mixer.map[a.deck] || a.deck + 1}; }
+  act(a);
 }
 function setTray3d(on) {
   tray3dOpen = on; store.set('dj-3d-open', on ? '1' : '0');

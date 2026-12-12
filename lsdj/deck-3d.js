@@ -10,6 +10,7 @@ import {createPanel} from '../emulator/panel.js';
 import {LED_FULL, LSDJ_KNOBS} from '../emulator/face.js';
 import {KEY_IDS} from '../emulator/core.js';
 import {LinkError} from './link.js';
+import {PadHost} from './pad-ui.js';
 import {CHANNELS, PARAM, pagesForFx, valueText, isMasterPage} from './fx-model.js';
 
 const REMOTE = 0x07;              /* firmware/lsdj_link.h LSDJ_LINK_REMOTE (its reply: LIGHTS) */
@@ -26,8 +27,9 @@ const SYNC_TEXT = {off: 'SYNC OFF', lsdj: 'SYNC LSDJ', midi: 'SYNC MIDI', keybd:
 
 /* the 3D FM-1 in host (its styles: index.html .d3-*). opts: title, link() -> the deck's Link or null, screen() -> the
    deck's 160x144 screen canvas or null, live() -> its last LIVE (link.js live) or null, fx() -> its effects
-   (fx-model.js, reverb included) or null, fw() -> its firmware's number. Returns it: close() ends it. While host is
-   hidden (the tray put away) it draws nothing and asks the FM-1 nothing. */
+   (fx-model.js, reverb included) or null, fw() -> its firmware's number; pad: a game controller for it (lsdj/pad-ui.js
+   PadHost's opts: deckIndex, deckNames, deckApi, act, midiOuts, link), or none. Returns it: close() ends it. While
+   host is hidden (the tray put away) it draws nothing and asks the FM-1 nothing. */
 export const mountDeck3d = (host, opts) => new View(host, opts);
 
 class View {
@@ -49,8 +51,24 @@ class View {
     tiltBtn.setAttribute('aria-pressed', 'false');
     tiltBtn.onclick = () => { const on = tiltBtn.getAttribute('aria-pressed') !== 'true'; tiltBtn.setAttribute('aria-pressed', String(on)); this.panel?.front(!on); };
     this.host = make('div', {className: 'd3-view fill'});   /* (fill: the 3D FM-1 as big as the box: emulator/panel.js) */
-    box.replaceChildren(this.host, make('div', {className: 'd3-bar'}, make('b', {textContent: opts.title}), this.chips, make('span', {className: 'd3-gap'}), tiltBtn));
-    const controls = {key: (s, id, down) => this.key(s, id, down), turn: (i, c) => this.turn(i, c), pot: d => this.turnPot(d),
+    /* (2026-12-11) a game controller for this deck: lsdj/pad-ui.js, its panel over the 3D FM-1 */
+    this.learn = null; this.learnUntil = 0;   /* (the Pad panel learning: the next control clicked is what an input does) */
+    if (opts.pad) {
+      this.padButton = make('button', {type: 'button', textContent: 'Pad', title: 'Play this FM-1 with a game controller (USB or Bluetooth): choose one and set what its buttons do'});
+      this.padButton.onclick = () => this.pads.toggle();
+      this.pads = new PadHost(this, opts.pad);
+    }
+    box.replaceChildren(this.host, make('div', {className: 'd3-bar'}, make('b', {textContent: opts.title}), this.chips, make('span', {className: 'd3-gap'}),
+      ...(this.padButton ? [this.padButton] : []), tiltBtn));
+    /* while the Pad panel learns, a control clicked or turned on the 3D FM-1 is what the input does (and does nothing
+       itself, nor for a moment after: a knob dragged sends several turns) */
+    const learning = to => {
+      if (this.learn) { const f = this.learn; this.learn = null; this.learnUntil = performance.now() + 400; f(to); return true; }
+      return performance.now() < this.learnUntil;
+    };
+    const controls = {key: (s, id, down) => { if (down ? learning({t: 'key', id}) : false) return; this.key(s, id, down); },
+      turn: (i, c) => { if (c && learning({t: 'knob', k: i, dir: Math.sign(c)})) return; this.turn(i, c); },
+      pot: d => { if (d && learning({t: 'master', dir: Math.sign(d)})) return; this.turnPot(d); },
       keydown: e => this.keydown(e), keyup: e => this.keyup(e), releaseAll: () => this.releaseAll()};
     createPanel(this.host, null, controls, e => this.note(String(e?.message || e))).then(p => {
       if (this.closed) { p.dispose(); return; }
@@ -81,6 +99,21 @@ class View {
     this.draw(); this.send(true);
   }
   turnPot(delta) { this.pot = Math.max(0, Math.min(1023, Math.round(this.pot + delta))); this.draw(); this.send(true); }
+  /* a game controller's frame (lsdj/pad-ui.js; owner: whose, so two controllers on one FM-1 keep their own): the
+     FM-1 ids it holds now, knob detents (the 3D FM-1's order), a MASTER change */
+  padApply(owner, keys, turns, pot) {
+    const pre = `pad:${owner}:`;
+    let changed = false;
+    for (const s of [...this.owners.keys()]) if (typeof s === 'string' && s.startsWith(pre) && !keys.has(this.owners.get(s))) { this.owners.delete(s); changed = true; }
+    for (const id of keys) if (!this.owners.has(pre + id) && id >= 0 && id <= 40) { this.owners.set(pre + id, id); changed = true; }
+    turns.forEach((n, i) => {
+      if (!n) return;
+      this.enc[KNOB_ENC[i]] += n; this.angle[i] += n; changed = true;
+      if (i >= 3) { this.hot = i; this.hotUntil = performance.now() + 1200; }
+    });
+    if (pot) { this.pot = Math.max(0, Math.min(1023, Math.round(this.pot + pot))); changed = true; }
+    if (changed) { this.draw(); this.send(true); }
+  }
   keydown(e) {
     const id = KEY_IDS[e.code];
     if (id === undefined || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -124,6 +157,8 @@ class View {
       if (t - this.sentAt > ((keys || buttons) ? HOLD_MS : POLL_MS)) this.send();
       if (t - this.labelAt > LABEL_MS) { this.labelAt = t; this.labels(); }
     }
+    /* its game controller (put away: what it holds let go) */
+    if (this.pads) try { this.pads.tick(t, !!(this.panel && this.box.offsetParent)); } catch (e) { console.warn('pad', e); }
     requestAnimationFrame(() => this.frame());
   }
   draw() {
@@ -180,6 +215,7 @@ class View {
   }
   close() {
     if (this.closed) return;
+    try { this.pads?.close(); } catch { /* (its controller given back, what it held let go) */ }
     this.closed = true;
     /* let go of everything held (the FM-1 would in 500 ms anyway) */
     const l = this.opts.link();
