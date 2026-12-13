@@ -38,7 +38,17 @@ export async function addCartridge(bytes, name, {from = 'file', parent = null, f
   const c = await addToLibrary('rom', name, bytes, {from, ...(parent ? {parent} : {}), ...(fm1 ? {fm1} : {}), ...songs});
   return sav && c.sav?.crc !== songs.sav.crc ? (await updateLibrary(c.id, songs)) ?? c : c;   /* kept already: its songs replaced */
 }
-const savEntry = (body, name) => ({bytes: body.slice(), name, at: Date.now(), crc: crc32(body) >>> 0});
+/* from: the FM-1 they were read from ({uid, name}: its number, firmware 0.9.98-dev.56 on, and its name here), none
+   for a .sav chosen as a file */
+const savEntry = (body, name, from = null) => ({bytes: body.slice(), name, at: Date.now(), crc: crc32(body) >>> 0, ...(from ? {from} : {})});
+/* (dev.56) songs read from another FM-1 than target ({uid, name}) -> that FM-1's name, else null (theirs, a file, or
+   unknown). Colin's set, 2026-12-12: FM-1 1's songs went onto FM-1 2 with its cartridge, not a word said. */
+export function songsFromElsewhere(sav, target) {
+  const f = sav?.from;
+  if (!f || !target) return null;
+  if (f.uid && target.uid) return f.uid === target.uid ? null : f.name || 'another FM-1';
+  return f.name && target.name && f.name !== target.name ? f.name : null;
+}
 
 /* ---- a cartridge's songs (Colin, 2026-11-29: virtual cartridges) ----
    Like a real cartridge's battery save, a cartridge kept here holds its songs: a .sav chosen with its .gb, read from
@@ -54,8 +64,8 @@ export function checkSav(bytes, name) {
   return body;
 }
 /* keeps songs with a cartridge (replacing the ones it had) -> the entry, or null if it isn't kept */
-export async function setCartSave(id, bytes, name) {
-  return updateLibrary(id, {sav: savEntry(checkSav(bytes, name), name)});
+export async function setCartSave(id, bytes, name, from = null) {
+  return updateLibrary(id, {sav: savEntry(checkSav(bytes, name), name, from)});
 }
 export const clearCartSave = id => updateLibrary(id, {sav: null});
 /* LSDj files and .savs chosen together: each .sav with the .gb of the same name, or a lone .sav with a lone .gb

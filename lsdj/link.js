@@ -762,7 +762,9 @@ export function hangTrailFrom(w) {
    clock went quiet 3 s), 'midi-stop', 'button' (one on the FM-1), 'lsdj' (none of those: LSDj itself), agoMs (since),
    gapMs (from the last clock tick to the stop; null: no clock), gapMaxMs (the longest gap between ticks while it
    played; null: 65 s or more, or no clock)}, or null (not stopped since power on, older firmware) */
-const STOP_WHY = {1: 'quiet', 2: 'midi-stop', 3: 'button', 4: 'lsdj'};
+/* (dev.56) 5 'load' (a song opened on the FM-1, from LSDj's own file screen), 6 'end' (its song reached its end),
+   7 'starved' (its MIDI clock paused over 150 ms just before) */
+const STOP_WHY = {1: 'quiet', 2: 'midi-stop', 3: 'button', 4: 'lsdj', 5: 'load', 6: 'end', 7: 'starved'};
 export function stopFrom(why, ago, gap, gapMax) {
   if (!STOP_WHY[why] || ago === 0xFFFFFFFF) return null;
   return {why: STOP_WHY[why], agoMs: ago >>> 0, gapMs: gap === 0xFFFF ? null : gap, gapMaxMs: gapMax === 0xFFFF ? null : gapMax};
@@ -806,7 +808,10 @@ export function infoFrom(d) {
     output: !!(d[34] & 128),   /* 0.9.98-dev.48: the OUTPUT setting (settings bits 18-19) */
     build: d.length >= 39 ? rd32(d, 35) : null,   /* 0.9.98-dev.9: the build ID (template.json build_id); null before */
     rate60: d.length >= 40 && !!(d[39] & 1),     /* 0.9.98-dev.51: SCREEN RATE is AUTO / 30 / 20 / 10 (before 10 / 15 / 20 / 30) */
-    rateOrder: d.length >= 40 && !!(d[39] & 4)};   /* 0.9.98-dev.55: AUTO / 10 / 20 / 30 */
+    rateOrder: d.length >= 40 && !!(d[39] & 4),   /* 0.9.98-dev.55: AUTO / 10 / 20 / 30 */
+    syncGuard: d.length >= 40 && !!(d[39] & 8),   /* 0.9.98-dev.56: the FM-1 puts LSDj's SYNC back itself (DJ page attached) */
+    stops: d.length >= 40 && !!(d[39] & 16),      /* 0.9.98-dev.56: LIVE's stop causes load / end / starved */
+    uid: d.length >= 44 ? rd32(d, 40) || null : null};   /* 0.9.98-dev.56: this FM-1's own number (its flash's unique ID); null unknown */
 }
 
 /* The reset cause restartInfo() carries (P3_RST_SRC p3, RST_SRC rst, as the FM-1 read them at boot) in words:

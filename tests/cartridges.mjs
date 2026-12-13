@@ -112,3 +112,13 @@ assert.deepEqual([...pr.pairs].map(([g, s]) => [g.name, s.name]), [['lsdj 9.4.gb
 pr = C.pairSaves([f('only.sav')]);
 assert.equal(pr.pairs.size, 0); assert.equal(pr.loose.length, 1);
 console.log('cartridges: songs (.sav) kept with a cartridge, checked, replaced, removed, paired with their .gb');
+
+/* (dev.56) songs read from another FM-1: said before an install puts them on this one */
+const S = C.songsFromElsewhere;
+assert.equal(S({from: {uid: 0xA1, name: 'FM-1 1'}}, {uid: 0xB2, name: 'FM-1 2'}), 'FM-1 1', 'another FM-1 by its number');
+assert.equal(S({from: {uid: 0xA1, name: 'FM-1 1'}}, {uid: 0xA1, name: 'FM-1 2'}), null, 'the same FM-1, numbered again on the page');
+assert.equal(S({from: {uid: null, name: 'FM-1 1'}}, {uid: 0xB2, name: 'FM-1 2'}), 'FM-1 1', 'no number: by its name');
+assert.equal(S({from: {uid: null, name: 'FM-1 2'}}, {uid: null, name: 'FM-1 2'}), null, 'its own, by name');
+assert.equal(S({}, {uid: 0xB2, name: 'FM-1 2'}), null, 'a .sav chosen as a file: no question');
+assert.equal(S(null, {uid: 1, name: 'x'}), null);
+console.log('cartridges: songs from another FM-1 found (its number first, else its name)');

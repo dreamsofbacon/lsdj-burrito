@@ -13,6 +13,7 @@ export const PPQN = 24;
 export const CLOCK = 0xF8, START = 0xFA, CONTINUE = 0xFB, STOP = 0xFC;
 export const MIN_BPM = 40, MAX_BPM = 295;   /* LSDj's tempo range */
 export const LOOKAHEAD_MS = 100;            /* clocks are scheduled this far ahead */
+export const LOOKAHEAD_BUSY_MS = 300;       /* (dev.56) while an install or a song send runs on the page */
 export const WAKE_MS = 25;                  /* the scheduler wakes this often */
 export const START_LEAD_MS = 20;            /* Start goes out this far ahead, so every target gets it in time */
 export const clampBpm = bpm => Math.min(MAX_BPM, Math.max(MIN_BPM, Number.isFinite(+bpm) ? +bpm : 120));
@@ -55,7 +56,7 @@ const asMap = targets => new Map([...targets].map(t => [t, {timed: true}]));
 export function startClock({bpm = 120, targets = [], now = () => performance.now(), timer = workerTimer,
                             lookahead = LOOKAHEAD_MS, onState = () => {}} = {}) {
   const outs = asMap(targets);
-  let tempo = clampBpm(bpm), factor = 1, running = false, nextAt = 0, ticks = 0, closed = false;
+  let tempo = clampBpm(bpm), factor = 1, running = false, nextAt = 0, ticks = 0, closed = false, ahead = lookahead;
   const period = () => 60000 / (tempo * factor * PPQN);
   let due = [];   /* [at, byte] scheduled for the timed targets, not yet sent to the untimed ones */
   const flush = t => {
@@ -68,7 +69,7 @@ export function startClock({bpm = 120, targets = [], now = () => performance.now
     if (!running || closed) return;
     const t = now(), p = period();
     if (nextAt < t - p) { nextAt = t; }   /* the page was frozen: carry on from now, never a burst of clocks */
-    while (nextAt < t + lookahead) { emit(CLOCK, nextAt); nextAt += p; ticks++; }
+    while (nextAt < t + ahead) { emit(CLOCK, nextAt); nextAt += p; ticks++; }
     flush(t);
   };
   const cancel = timer(pump, WAKE_MS);
@@ -88,6 +89,10 @@ export function startClock({bpm = 120, targets = [], now = () => performance.now
     /* clocks since Start at time t (fractional; before the first clock: negative), null when stopped */
     phase(t = now()) { return running ? ticks - (nextAt - t) / period() : null; },
     get factor() { return factor; },
+    /* (dev.56) further ahead while the page is busy (a cart being made or written): a main thread held up for a moment
+       doesn't leave the FM-1s without clocks. Tempo changes and bends land that much later meanwhile. */
+    get lookahead() { return ahead; },
+    set lookahead(ms) { ahead = Math.max(20, Math.min(1000, +ms || LOOKAHEAD_MS)); pump(); },
     stop() {
       if (closed) return;
       const was = running; running = false; due = [];

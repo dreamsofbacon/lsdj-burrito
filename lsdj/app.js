@@ -17,7 +17,7 @@ import {CHANNELS, pagesForFx, PARAM, paramGet, paramSet, valueText, channelSumma
 import {fxDiagram, pageFor} from './fx-diagram.js';
 import {zipStore} from './zip.js';
 import {startClock, startRelay, clampBpm} from './midiclock.js';
-import {mountDj, setDjHooks, djShown, djDevicesChanged, rememberSav, djLive, djHearChanged} from './dj-ui.js';
+import {mountDj, setDjHooks, djShown, djDevicesChanged, rememberSav, djLive, djHearChanged, djState, djRelease, djPlayingOn} from './dj-ui.js';
 import {Hear} from './usb-audio.js';
 import {romFromSlot, FULL_LSDJ} from './lsdj-rom.js';
 import {savKitReport} from './lsdj-usage.js';
@@ -180,6 +180,14 @@ function lost(message) {
     return;
   }
   enable(false); say('device', message, 'warn');
+}
+/* (dev.56) a DJ deck playing on it: its link stays open through missed polls, its ports still plugged in (Colin's set,
+   2026-12-12: the page let go of a playing deck's FM-1 while another was written; a pulled cable still counts) */
+function deckPlaysOn(key) {
+  if (key == null || stageMode !== 'dj') return false;
+  const on = djState().decks.some(d => d.key === key && d.clock?.running);
+  if (on && missed === LOST_POLLS) logEvent(`FM-1 ${key} missed ${LOST_POLLS} polls while a DJ deck plays on it: kept, its ports are still there.`);
+  return on;
 }
 const UNPLUGGED = 'The FM-1 was disconnected. Plug it in again: the page connects by itself (or press Connect).';
 const portStates = new Map();
@@ -1464,7 +1472,7 @@ async function tick() {
     if (badges !== lastBadges) { lastBadges = badges; $('live-badges').innerHTML = badges; }
   } catch (e) {   /* a missed poll: try again on the next; LOST_POLLS in a row: the FM-1 is gone */
     if (portGone()) lost(UNPLUGGED);
-    else if (e.cause === 'timeout' && ++missed >= LOST_POLLS && silent(link)) lost('The FM-1 stopped answering. Check the cable and that LSDJ Burrito is running, then press Connect.');
+    else if (e.cause === 'timeout' && ++missed >= LOST_POLLS && silent(link) && !deckPlaysOn(curKey())) lost('The FM-1 stopped answering. Check the cable and that LSDJ Burrito is running, then press Connect.');
   }
 }
 /* The live poll: one after another, timed by a window on screen (the page, or one of its own
@@ -1585,8 +1593,9 @@ export async function readInstalledCartridge(progress, signal) {
 export async function readInstalledSave(progress, {skipCrc = null} = {}) {
   return exclusive(async l => {
     const info = await l.info(), fm1 = fm1Name(current), crc = Number.isInteger(info.saveCrc) ? info.saveCrc >>> 0 : null;
-    if (skipCrc != null && crc === skipCrc >>> 0) return {fm1, crc, bytes: null};
-    return {fm1, crc, bytes: await l.exportSave(progress)};
+    const uid = info.uid ?? null;   /* (dev.56: which FM-1 the songs came from) */
+    if (skipCrc != null && crc === skipCrc >>> 0) return {fm1, uid, crc, bytes: null};
+    return {fm1, uid, crc, bytes: await l.exportSave(progress)};
   });
 }
 /* a cartridge's songs onto the FM-1 just installed with its LSDj (install-ui.js, a cartridge swap): once it answers
@@ -1703,7 +1712,8 @@ function djLinkFor(key) {
   return l;
 }
 const djDevice = (key, label, info) => ({key, label: `${label}: ${info.title || 'no LSDj'}`, fw: info.firmware, title: info.title, crc: info.saveCrc,
-  presets: !!info.presets, fx98: !!info.fx98, virtual: isVirtualDeck(key)});
+  presets: !!info.presets, fx98: !!info.fx98, virtual: isVirtualDeck(key),
+  uid: info.uid || null, syncGuard: !!info.syncGuard, stops: !!info.stops});   /* (dev.56: its own number; SYNC put back by itself) */
 /* the virtual FM-1s for the decks: started from a deck's list, stopped when no deck has it (dj-ui.js) */
 const virtualDeckChanged = message => { if (message) logEvent(message); djDevicesChanged(); };
 setDjHooks({
@@ -1752,38 +1762,42 @@ function crateLink(key) {
   if (!l) throw new LinkError(connecting ? 'Wait a moment: the page is connecting to an FM-1.' : 'That FM-1 is gone. Choose it for the deck again.');
   return l;
 }
+/* (the crate's, and since dev.56 Install's) an FM-1 let go of for an install: the header's link to it if it's the one
+   in use, its watcher and its small link; the other FM-1s keep theirs */
+function releaseFm1(key) {
+  const d = devOf(key);
+  if (!d) return;
+  if (connected && !virtual && sameDev(d, current)) {   /* as before Install's install, for this FM-1 only */
+    stopPoll(); mirror?.stop(); mirror = null; link?.close(); link = null; connected = false; lostAt = 0;
+    /* the DJ layout stays up: only the deck being loaded waits (its own loading bar), the other plays on with every
+       control. It went to "Connect your FM-1" for a minute mid-set when the deck loaded was the FM-1 in the header
+       (Colin's DJ test, 2026-11-17). The header connects again by itself once the crate is done (settled). */
+    if (stageMode === 'dj') { djHeld = true; say('device', 'The DJ crate is installing on one FM-1; the page connects again when it is done.', 'hint'); }
+    else { enable(false); say('device', 'Disconnected: the DJ crate is installing on this FM-1. Connect again when it is done.', 'hint'); }
+  }
+  unwatch(d); closePadLink(d);
+}
+/* let go of and done with (installed or not): "installing" no longer stays on the page.
+ The DJ layout: the header takes an FM-1 again (the one used before, else the first found) */
+async function settleFm1(text, key = null) {
+  if (connected) return;
+  if (djHeld) {
+    djHeld = false;
+    /* the FM-1 just loaded first: taking another one for the header closes the link its deck plays on, and that deck
+       said "Disconnected from the FM-1" right as the other came back (Colin's DJ test) */
+    const found = await scan(), d = found.find(x => portKey(x) === key) || choose(found) || found[0];
+    if (d && !connected) await connectTo(d.input, d.output, 'USB', {fast: true});
+    if (connected) return;
+    enable(false);
+  }
+  say('device', `${text} Connect again to use it here.`, 'hint');
+}
 setCrateHooks({
   access: () => ports?.access || null,
   ports: key => { const d = devOf(key); return d ? {input: d.input.id, output: d.output.id} : null; },
   otherPorts: key => otherFm1Ports(key),
-  release: key => {
-    const d = devOf(key);
-    if (!d) return;
-    if (connected && !virtual && sameDev(d, current)) {   /* as before Install's install, for this FM-1 only */
-      stopPoll(); mirror?.stop(); mirror = null; link?.close(); link = null; connected = false; lostAt = 0;
-      /* the DJ layout stays up: only the deck being loaded waits (its own loading bar), the other plays on with every
-         control. It went to "Connect your FM-1" for a minute mid-set when the deck loaded was the FM-1 in the header
-         (Colin's DJ test, 2026-11-17). The header connects again by itself once the crate is done (settled). */
-      if (stageMode === 'dj') { djHeld = true; say('device', 'The DJ crate is installing on one FM-1; the page connects again when it is done.', 'hint'); }
-      else { enable(false); say('device', 'Disconnected: the DJ crate is installing on this FM-1. Connect again when it is done.', 'hint'); }
-    }
-    unwatch(d); closePadLink(d);
-  },
-  /* the crate let go of an FM-1 and is done with it (installed or not): "installing" no longer stays on the page.
-     The DJ layout: the header takes an FM-1 again (the one used before, else the first found) */
-  settled: async (text, key = null) => {
-    if (connected) return;
-    if (djHeld) {
-      djHeld = false;
-      /* the FM-1 just loaded first: taking another one for the header closes the link its deck plays on, and that deck
-         said "Disconnected from the FM-1" right as the other came back (Colin's DJ test) */
-      const found = await scan(), d = found.find(x => portKey(x) === key) || choose(found) || found[0];
-      if (d && !connected) await connectTo(d.input, d.output, 'USB', {fast: true});
-      if (connected) return;
-      enable(false);
-    }
-    say('device', `${text} Connect again to use it here.`, 'hint');
-  },
+  release: key => releaseFm1(key),
+  settled: (text, key = null) => settleFm1(text, key),
   readSaveAt: async (key, off, n) => {
     const l = crateLink(key), out = new Uint8Array(n);
     for (let o = 0; o < n; o += CHUNK) out.set((await l.saveRead(off + o)).subarray(0, Math.min(CHUNK, n - o)), o);
@@ -2128,12 +2142,27 @@ $('restore').onchange = e => {
 };
 
 /* Installing firmware restarts the FM-1: the page lets go of it first */
-setBeforeInstall(async () => {
+/* key: the FM-1 chosen (dev.56: always, with one or more answering): only that one is let go of, its DJ deck too, the
+   way the crate does (Colin's set, 2026-12-12: Install failed where a crate load worked, the deck still clocking it) */
+let installHeld = false;
+setBeforeInstall(async (key = null) => {
   if (busy) throw new LinkError('A song or settings operation is running. Wait for it to finish before installing firmware.');
+  if (key != null) {
+    djRelease(key);
+    const held = djHeld; releaseFm1(key);
+    if (djHeld && !held) installHeld = true;
+    return;
+  }
   stopPoll();
   link?.close(); link = null;
   connected = false; lostAt = 0;
   enable(false); say('device', 'Disconnected for the install. Connect again when it is done.', 'hint');
+});
+/* Install's install over: the header connects again as after the crate's (its deck took its FM-1 back by itself) */
+document.addEventListener('firmware-install-state', () => {
+  if (!installHeld || installing()) return;
+  installHeld = false;
+  setTimeout(() => void settleFm1('The install is over.', null), 1500);
 });
 /* Install with more than one FM-1 plugged in (install-ui.js asks which, choose-fm1.js): the FM-1s by their numbers,
    each showing its number on its screen (IDENTIFY, 0.9.98-dev.19), the one chosen used here first */
@@ -2143,7 +2172,7 @@ setInstallFm1s({
     if (!ports?.access) { try { ports = await midiPorts(); watchPorts(ports.access); } catch { return []; } }
     if (fresh) await scanning?.catch(() => {});
     return (await scan()).map(d => ({key: portKey(d), no: fm1No(d), title: d.info.title, firmware: d.info.firmware,
-      inUse: connected && !virtual && sameDev(d, current)}));
+      inUse: connected && !virtual && sameDev(d, current), uid: d.info.uid ?? null, name: fm1Name(d)}));
   },
   /* FM-1s plugged in by their USB outputs, answered or not (0.9.98-dev.31: Install counts them first) */
   plugged: async () => {
@@ -2164,4 +2193,5 @@ setInstallFm1s({
   },
   ports: key => { const d = devOf(key); return d ? {input: d.input.id, output: d.output.id} : null; },
   otherPorts: key => otherFm1Ports(key),
+  playingOn: key => djPlayingOn(key),   /* (dev.56: the decks playing on it, said before installing) */
 });

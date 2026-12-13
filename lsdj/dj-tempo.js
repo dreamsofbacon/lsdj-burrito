@@ -43,6 +43,38 @@ export function scaleBpm(bpm, factor, whole) {
   return roundBpm(b, whole);
 }
 
+/* Half / double time folded (0.9.98-dev.56; Colin's DJ set, 2026-12-12: a song written at 280 made the master 280 and
+   dragged the other deck's 87 BPM song with it; a deck at 60 made the master flip 60 / 120):
+   - foldBpm(b, ref): b halved or doubled until it's within ×√2 of ref (280 against 140: 140; 60 against 120: 120);
+   - foldRatio(song, master): the power of two k a deck synced to the master is clocked at (master × k), so its song
+     plays nearest its own tempo, on the master's beats (280 on a 140 master: 2); 1 when master × k leaves 40-295, and
+     for a song within FOLD_MIN of the master (120 on 174: pitched up as before, not dropped to 87);
+   - foldRange(b): a tempo for the master taken from a deck, folded into FOLD_LO-FOLD_HI (280: 140; 60: 120). */
+export const FOLD_LO = 70, FOLD_HI = 200, FOLD_MIN = 1.5;
+export function foldBpm(b, ref) {
+  b = +b; ref = +ref;
+  if (!(b > 0) || !(ref > 0)) return b;
+  while (b > ref * Math.SQRT2) b /= 2;
+  while (b < ref / Math.SQRT2) b *= 2;
+  return b;
+}
+export function foldRatio(song, master) {
+  song = +song; master = +master;
+  if (!(song > 0) || !(master > 0)) return 1;
+  if (Math.abs(Math.log2(song / master)) <= Math.log2(FOLD_MIN)) return 1;
+  const k = 2 ** Math.round(Math.log2(song / master));
+  const b = master * k;
+  return k !== 1 && b >= MIN_BPM && b <= MAX_BPM ? k : 1;
+}
+export function foldRange(b) {
+  b = +b;
+  if (!(b > 0)) return b;
+  while (b >= FOLD_HI) b /= 2;
+  while (b < FOLD_LO) b *= 2;
+  return b;
+}
+export const foldText = k => k === 1 ? '' : k > 1 ? `×${k}` : `×1/${Math.round(1 / k)}`;
+
 /* Glide: {from, to, start (the clock it starts on), length (clocks)}; bpmAt -> {bpm, done}. Even in clocks, so each
    beat of the glide moves the tempo the same amount, whatever its speed. Before its start: from; after: to. */
 export const GLIDE_BARS = [1, 2, 4, 8, 16];

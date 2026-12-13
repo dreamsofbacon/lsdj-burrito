@@ -2,7 +2,8 @@
 // lsdj/dj-tempo.js: the DJ layout's tempo controls (node tests/dj-tempo.mjs).
 import assert from 'node:assert/strict';
 import {roundBpm, stepSize, stepBpm, repeater, repeatSize, HOLD_MS, REPEAT_MS, scaleBpm, glide, glideAt, GLIDE_BARS,
-  PITCH_RANGES, rangeText, pickRange, pitchOf, pitchFree, rangeFor, bpmOfPitch, PADS, loadPads, savePads} from '../lsdj/dj-tempo.js';
+  PITCH_RANGES, rangeText, pickRange, pitchOf, pitchFree, rangeFor, bpmOfPitch, PADS, loadPads, savePads,
+  foldBpm, foldRatio, foldRange, foldText} from '../lsdj/dj-tempo.js';
 import {BAR} from '../lsdj/dj.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -88,4 +89,18 @@ assert.deepEqual(loadPads('[120, null, 999, "x", 174, 90]'), [120, null, null, n
 assert.deepEqual(loadPads(savePads([128, null, 87.5])), [128, null, 87.5, null], 'round trip');
 assert.equal(savePads([1, 2, 3, 4, 5]), '[1,2,3,4]');
 
-console.log('PASS DJ tempo: − / + steps and holding, half / double time, glide, the tempo fader range, tempo pads');
+/* (dev.56) half / double time folded: Colin's set, 2026-12-12 (280 made the master 280; a deck at 60 flipped it 60 / 120) */
+assert.equal(foldBpm(280, 140), 140); assert.equal(foldBpm(60, 120), 120); assert.equal(foldBpm(87, 174), 174);
+assert.equal(foldBpm(126, 120), 126, 'near: kept'); assert.equal(foldBpm(160, 120), 160, '1.33×: kept (under √2)');
+assert.equal(foldBpm(280, 87), 70, 'the nearest octave of 87'); assert.equal(foldBpm(0, 120), 0);
+assert.equal(foldRatio(280, 140), 2); assert.equal(foldRatio(60, 120), 0.5); assert.equal(foldRatio(126, 120), 1);
+assert.equal(foldRatio(87, 174), 0.5); assert.equal(foldRatio(240, 100), 2);
+assert.equal(foldRatio(295, 150), 1, '300 leaves LSDj: not folded'); assert.equal(foldRatio(40, 90), 0.5, '45 is inside LSDj'); assert.equal(foldRatio(40, 70), 1, '35 leaves LSDj: not folded');
+assert.equal(foldRatio(null, 120), 1);
+assert.equal(foldRatio(120, 174), 1, '1.45×: pitched as before, not folded'); assert.equal(foldRatio(120, 80), 1, '1.5×: not folded');
+assert.equal(foldRatio(200, 120), 2, '1.67×: folded');
+assert.equal(foldRange(280), 140); assert.equal(foldRange(60), 120); assert.equal(foldRange(174), 174); assert.equal(foldRange(200), 100);
+assert.equal(foldRange(40), 80); assert.equal(foldRange(70), 70);
+assert.equal(foldText(1), ''); assert.equal(foldText(2), '×2'); assert.equal(foldText(0.5), '×1/2');
+
+console.log('PASS DJ tempo: half / double folded, − / + steps and holding, half / double time, glide, the tempo fader range, tempo pads');

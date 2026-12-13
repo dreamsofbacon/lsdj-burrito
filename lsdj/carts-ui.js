@@ -4,7 +4,7 @@
 // it in Songs and kits, rename, download, forget; the .kit files; clean up the copies kit edits leave. And the one
 // cartridge picker Install and Songs and kits use (cartPicker). The cartridge plan, phase 2.
 import {cartridges, cartName, originText, addCartridge, renameCartridge, installCart, crateUses, inBetweenCopies,
-  cleanUp, forgetCartridge, matchCart, notePrint, cartSave, setCartSave, clearCartSave, pairSaves, cartColor, setCartColor, setCartArt} from './cartridges.js';
+  cleanUp, forgetCartridge, matchCart, notePrint, cartSave, setCartSave, songsFromElsewhere, clearCartSave, pairSaves, cartColor, setCartColor, setCartArt} from './cartridges.js';
 import {cartFace} from './cart-face.js';
 import {arm} from './arm.js';
 import {labelEditor, imageUrl} from './cart-label.js';
@@ -68,7 +68,13 @@ async function keepFm1Songs(c, progress = () => {}) {
   const {readInstalledSave} = await import('./app.js');
   const r = await readInstalledSave(progress, {skipCrc: cartSave(c)?.crc ?? null});
   if (!r.bytes) return c;
-  try { return (await setCartSave(c.id, r.bytes, `songs from ${r.fm1.replace(/^The /, 'the ')} ${new Date().toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.sav`)) ?? c; }
+  const from = {uid: r.uid ?? null, name: r.fm1}, had = cartSave(c);
+  /* (dev.56) another FM-1's songs kept with it: into the backups first, not lost under these */
+  if (had && songsFromElsewhere(had, from)) {
+    const at = Date.now(), name = `${had.from.name} · kept with ${cartName(c)} · ${new Date(had.at || at).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}`;
+    try { await addToLibrary('backup', name, had.bytes, {fm1: had.from.name, at, title: '', crc: had.crc}); await prune(had.from.name); } catch { /* kept as it was: not replaced */ return c; }
+  }
+  try { return (await setCartSave(c.id, r.bytes, `songs from ${r.fm1.replace(/^The /, 'the ')} ${new Date().toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.sav`, from)) ?? c; }
   catch { return c; }   /* LSDj hasn't set its save up: no songs to keep */
 }
 /* Install's cartridge swap (install-ui.js), before an LSDj whose cartridge has songs is installed: the songs on the

@@ -734,6 +734,11 @@ export async function runDjUiTests() {
       await until(() => fromB.lastChild.textContent === '137' && !fromB.disabled, `B's LSDj tempo shown: ${fromB.textContent}`, 3000);
       fromB.click();
       assert(M.bpm === 137, `the master: deck B's LSDj tempo, 137: ${M.bpm}`);
+      /* (dev.56) a song written at 280 gives the master 140, folded (it made the master 280 in Colin's set, 2026-12-12) */
+      B.lsdjBpm = 280;
+      await until(() => fromB.lastChild.textContent === '280' && !fromB.disabled, `B's LSDj tempo 280 shown: ${fromB.textContent}`, 3000);
+      fromB.click();
+      assert(M.bpm === 140, `the master: deck B's 280 folded to 140: ${M.bpm}`);
       delete B.lsdjBpm;
       await until(() => fromB.lastChild.textContent === '120', 'back to 120 on the FM-1', 3000);
       for (const k of ['dj-pads', 'dj-tempo-bar', 'dj-pad-glide', 'dj-glide-bars', 'dj-range-0', 'dj-range-1']) try { localStorage.removeItem(k); } catch {}

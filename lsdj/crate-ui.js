@@ -11,11 +11,11 @@ import {opens, needsText} from './lsdj-sets.js';
 import {libraryFiles, addToLibrary, removeFromLibrary} from './kit-library.js';
 import {listKits, crc32, planRom} from './lsdj-rom.js';
 import {withOpenSong, savBody, splitSav, HEADER, HEADER_SIZE} from './lsdj-sav.js';
-import {fitInWorker} from './cart-work.js';
+import {fitInWorker, prepareInWorker} from './cart-work.js';
 import {logEvent} from './conn-log.js';
 import {loadTemplate, prepareLsdjFirmware} from './lsdj-firmware.js';
 import {installOn, checkPackage, REPLUG} from './install.js';
-import {installing, setInstallTarget} from './install-ui.js';
+import {installing, installTarget, setInstallTarget} from './install-ui.js';
 import {chooseLsdj} from './choose-lsdj.js';
 import {matchCart, notePrint} from './cartridges.js';
 import {zipStore} from './zip.js';
@@ -362,7 +362,11 @@ async function prepare(rom) {
   if (!r.ok) throw Error(`Version catalogue unavailable (${r.status}).`);
   const versions = await r.json(), {template, metadata} = await loadTemplate();
   try {
-    return await prepareLsdjFirmware(rom, listKits(rom).map(k => k.bank), template, metadata, {versions, experimental: true});
+    const kits = listKits(rom).map(k => k.bank);
+    /* (dev.56) in the cartridge worker: on the page's own thread it held up the decks' clocks for seconds and the other
+       deck stopped (Colin's set, 2026-12-12) */
+    return typeof Worker === 'function' ? await prepareInWorker(rom, kits, template, metadata, versions)
+      : await prepareLsdjFirmware(rom, kits, template, metadata, {versions, experimental: true});
   } catch (e) {
     if (/only \d+ are available/.test(e.message)) throw Error('This LSDj with all its kits is too big for the FM-1: press Make it fit on its card (only the kits its songs play), or prepare it in Install, leaving some kits out. Nothing was installed.');
     throw e;
@@ -374,6 +378,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
    or by holding Load: never with the browser's confirm(), which stops the whole page, the other deck's MIDI clock
    included, so its FM-1 stopped too (Colin's test). */
 export async function loadOnto(id, i, slot = null) {
+  /* (dev.56) the decks' clocks further ahead from the first moment: the LSDj check and the files read before anything
+     shows on the deck held the page up too */
+  dj.slack?.(true);
+  try { return await loadOntoNow(id, i, slot); } finally { dj.slack?.(false); }
+}
+async function loadOntoNow(id, i, slot) {
   const item = items.find(x => x.id === id), d = (dj.decks?.() || [])[i];
   asking = null; if (pop?.id === id) pop = null;
   if (!item || !d) return draw();
@@ -471,6 +481,7 @@ export async function loadOnto(id, i, slot = null) {
     }
     dj.assign?.(i, back.key); backKey = back.key;
     if (sav) {
+      setInstallTarget(back.key);   /* (dev.56) until the songs are checked: the page doesn't search or let go of it meanwhile */
       show('Sending the songs…');
       await app.sendSave(back.key, sav, label, (n, t) => show('Sending the songs…', n, t));
       show('Checking the FM-1 holds them…');
@@ -486,6 +497,7 @@ export async function loadOnto(id, i, slot = null) {
     logEvent(`Deck ${d.name}: loading "${label}" stopped: ${e.message}`);
     say(`Deck ${d.name}: ${e.message}`, e.resumable ? 'warn' : 'bad');
   } finally {
+    if (installTarget() !== null) setInstallTarget(null);
     removeEventListener('beforeunload', leave);
     try { await wake?.release(); } catch { /* gone */ }
     busyDeck = -1; dj.loading?.(i, null); draw();

@@ -5,7 +5,7 @@
 // or closed meanwhile. Recovery after an interrupted write is not guaranteed.
 import {checkPackage, install, installOn, InstallError, REPLUG} from './install.js';
 import {chooseFm1} from './choose-fm1.js';
-import {arm} from './arm.js';
+import {arm, pressAgain} from './arm.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (text, cls = 'hint') => { const el = $('fw-status'); el.textContent = text; el.className = cls; };
@@ -46,6 +46,30 @@ export function setInstallTarget(key) {
   document.dispatchEvent(new Event('firmware-install-state'));
 }
 export const installing = () => busy || target !== null;
+const ARM_MS = 30000;
+/* (dev.56) songs kept from another FM-1 than the one installed on: which go on, chosen in the install step (no pop-up).
+   Its own songs by default (Colin, 2026-12-12). */
+function songsChoice(show, from = '', to = '') {
+  let box = $('fw-songs-from');
+  if (!show) { if (box) box.hidden = true; return null; }
+  if (!box) {
+    box = document.createElement('fieldset'); box.id = 'fw-songs-from';
+    $('fw-install').closest('.row').before(box);
+  }
+  const key = `${from}>${to}`;
+  if (box.dataset.key !== key) {
+    box.dataset.key = key; box.replaceChildren();
+    const legend = document.createElement('legend'); legend.textContent = `These songs came from ${from}.`;
+    const opt = (value, text, on) => {
+      const l = document.createElement('label'), r = document.createElement('input');
+      r.type = 'radio'; r.name = 'fw-songs-from'; r.value = value; r.checked = on;
+      l.append(r, ' ', text); return l;
+    };
+    box.append(legend, opt('own', `Keep ${to}'s own songs`, true), ' ', opt('put', `Put ${from}'s songs on it`, false));
+  }
+  box.hidden = false;
+  return box.querySelector('input:checked')?.value || 'own';
+}
 export let beforeInstall = async () => {};   // the page closes its own link to the FM-1 first (app.js sets it)
 export function setBeforeInstall(f) { beforeInstall = f; }
 /* the FM-1s plugged in (app.js): list() -> [{key, no, title, firmware, inUse}]; identify(key, no, s); use(key): the page
@@ -144,10 +168,16 @@ async function installPressed() {
     const f = fm1s.find(x => x.key === chosen);
     which = `FM-1 ${f.no}`;
     log(`Installing on ${which} (${f.title || 'no LSDj'}, ${f.firmware}): chosen of ${fm1s.length}.`);
-    if (!f.inUse) {
-      say(`Connecting to ${which}…`);
-      try { await fm1Hooks.use(chosen); } catch (e) { return say(`${which}: ${e.message} Nothing was installed.`, 'bad'); }
-    }
+  } else if (fm1s.length === 1) {   /* (dev.56) the one there is, by its ports too: nothing goes to any other port */
+    chosen = fm1s[0].key; which = `FM-1 ${fm1s[0].no}`;
+  }
+  /* (dev.56) a DJ deck playing on it: said here, and the next press goes ahead (no pop-up) */
+  const playing = chosen ? fm1Hooks.playingOn?.(chosen) || [] : [];
+  if (playing.length && !pressAgain(`install-deck:${chosen}`, ARM_MS))
+    return say(`Deck ${playing.join(' and ')} is playing on ${which}: installing stops it. Press Install again within ${ARM_MS / 1000} s to go ahead.`, 'warn');
+  if (chosen && !fm1s.find(x => x.key === chosen)?.inUse) {   /* the copies below are read from the one chosen */
+    say(`Connecting to ${which}…`);
+    try { await fm1Hooks.use(chosen); } catch (e) { return say(`${which}: ${e.message} Nothing was installed.`, 'bad'); }
   }
   /* the LSDj the FM-1 has now: kept in Cartridges first if it isn't (its kits may exist nowhere else) */
   if (!(await (await import('./carts-ui.js')).keepBeforeInstall(log))) return say('Nothing was installed: the copy of the FM-1\'s LSDj could not be read (its kits may exist nowhere else). Install again within 2 minutes to install without a copy.', 'bad');
@@ -155,19 +185,30 @@ async function installPressed() {
   const carts = await import('./cartridges.js');
   const ref = cartRef, cart = ref && (await carts.cartridges()).find(x => x.id === ref.id), songs = carts.cartSave(cart);
   if (songs) log(`Songs: ${carts.cartName(cart)}'s songs (${songs.name}) go on after the install, as when you swap cartridges. The songs on ${which} now are kept first, with the cartridge it has (or as a backup).`);
-  let sendSongs = false, afterInstall = null;
+  let sendSongs = false, afterInstall = null, ownSongs = false;
+  /* (dev.56) songs read from another FM-1: asked here first (the choice shows; the next press goes ahead) */
+  const tf = chosen && fm1s.find(x => x.key === chosen), elsewhere = songs && tf ? carts.songsFromElsewhere(songs, {uid: tf.uid, name: tf.name}) : null;
+  if (elsewhere) {
+    const seen = $('fw-songs-from')?.dataset.key === `${elsewhere}>${which}` && !$('fw-songs-from').hidden;
+    const pick = songsChoice(true, elsewhere, which);
+    if (!seen) return say(`${carts.cartName(cart)}'s songs came from ${elsewhere}. Choose which songs ${which} gets (above Install), then press Install again.`, 'warn');
+    ownSongs = pick !== 'put';
+    log(ownSongs ? `${which} keeps its own songs (${carts.cartName(cart)}'s came from ${elsewhere}).` : `${elsewhere}'s songs go on ${which}, as chosen.`);
+  } else songsChoice(false);
   if (songs) {
     say(`Keeping the songs on ${which} first…`);
     try { sendSongs = (await (await import('./carts-ui.js')).keepSongsBeforeSwap(cart.id, log, {fresh: !!ref.fresh})).send; }
     catch (e) { log(`Stopped: ${e.message}.`); return say(`Nothing was installed: ${e.message}.`, 'bad'); }
     if (!sendSongs) log(`${which} has ${carts.cartName(cart)} already: it keeps the songs it has (now kept with it too).`);
+    if (ownSongs) sendSongs = false;
   }
+  songsChoice(false);
   busy = true; updateControls();
   document.dispatchEvent(new Event('firmware-install-state'));
   const bar = $('fw-progress'); bar.hidden = false; bar.value = 0; bar.max = 1;
   try { wake = await navigator.wakeLock?.request('screen'); } catch (_) { wake = null; }
   try {
-    await beforeInstall();
+    await beforeInstall(chosen);
     let access;
     try { access = await navigator.requestMIDIAccess({sysex: true}); }
     catch (_) { throw new InstallError('MIDI access was blocked. Allow it (with SysEx) for this page, then press Install again. Nothing was installed.'); }

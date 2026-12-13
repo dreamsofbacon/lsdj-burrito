@@ -17,11 +17,12 @@
 //   from the FM-1's own phrase rows when this page isn't clocking it.
 //   Each FM-1 deck shows, as chosen (Screen | Rows): its FM-1's screen (as Perform › Screen; FM-1_983 and newer),
 //   on that FM-1's link, or (0.9.98) the song row map: click a row to cue it.
-import {startClock, clampBpm, PPQN, CLOCK, START, CONTINUE, STOP, LOOKAHEAD_MS, workerTimer} from './midiclock.js';
+import {startClock, clampBpm, PPQN, CLOCK, START, CONTINUE, STOP, LOOKAHEAD_MS, LOOKAHEAD_BUSY_MS, workerTimer} from './midiclock.js';
+import {installing} from './install-ui.js';
 import {sameFm1, OP} from './link.js';
 import {BAR, BEAT, NUDGE, SYNC_MAX_BEND, offset, syncBend, nextOn, START_ON, startUnit, startTime, chainEnd, chainStart, countIn, crossfade, CURVES, djFilter, tapper, clockFit} from './dj.js';
 import {PRESETS, preset, readMidi, actionFor, out, learnRule, saveLearned, loadLearned} from './mixers.js';
-import {stepBpm, repeater, scaleBpm, glide, glideAt, GLIDE_BARS, PITCH_RANGES, rangeText, pickRange, pitchOf, pitchFree, rangeFor, bpmOfPitch, PADS, loadPads, savePads} from './dj-tempo.js';
+import {stepBpm, repeater, scaleBpm, foldBpm, foldRatio, foldRange, foldText, glide, glideAt, GLIDE_BARS, PITCH_RANGES, rangeText, pickRange, pitchOf, pitchFree, rangeFor, bpmOfPitch, PADS, loadPads, savePads} from './dj-tempo.js';
 import {unpackFx, packFx, unpackReverb, packReverb, packReverbSends, CHANNELS, firmwareNumber, unpackSettings, PRESETS as THEME_COLOURS, CUSTOM_THEME, THEMES, unpackMidi, packMidi, paramSet, PARAM} from './fx-model.js';
 import {fxPanel} from './dj-fx.js';
 import {popOut, bringBack, isOut} from './popout.js';
@@ -218,10 +219,12 @@ function matchMaster(d) {
    Next bar; decks synced to the master follow. (A deck this page clocks plays at the page's tempo instead.) */
 function masterFromDeck(d) {
   if (!pageMaster()) return;
-  const b = d.live?.bpm;
-  if (!b) return say(`Deck ${NAMES[d.i]}: no LSDj tempo yet (an FM-1 deck, once it has answered).`);
-  onBar(() => { handMasterBpm(b); say(`Master: deck ${NAMES[d.i]}'s LSDj tempo, ${bpmText(master.bpm)} BPM.`); },
-    `Master to deck ${NAMES[d.i]}'s LSDj tempo, ${b} BPM`);
+  const song = d.live?.bpm;
+  if (!song) return say(`Deck ${NAMES[d.i]}: no LSDj tempo yet (an FM-1 deck, once it has answered).`);
+  /* (dev.56) folded into 70-200: a song written at 280 gives the master 140, and the deck plays ×2 on it */
+  const b = tempoOf(foldRange(song)), how = b !== song ? ` (its ${song} folded: the deck plays ${foldText(foldRatio(song, b))} on it)` : '';
+  onBar(() => { handMasterBpm(b); say(`Master: deck ${NAMES[d.i]}'s LSDj tempo, ${bpmText(master.bpm)} BPM${how}.`); },
+    `Master to deck ${NAMES[d.i]}'s LSDj tempo, ${bpmText(b)} BPM${how}`);
 }
 const lsdjBpmText = d => String(d.live?.bpm || '—');
 /* a pad: tapped, the master goes to its tempo (on the next bar with Next bar; a glide with Pads glide); held, or
@@ -329,6 +332,7 @@ function deckClock(d) {
     const o = deckOut(d);
     d.clockPort = o;   /* (its target, swapped when its FM-1 comes back on new ports while held: rejoin) */
     d.clock = startClock({bpm: d.bpm, targets: o ? [o] : []});
+    d.clock.lookahead = clockAhead();
     hooks.takeClock();
   }
   return d.clock;
@@ -503,11 +507,13 @@ function deckSync(d) {
   setSynced(d, !d.synced);
   if (!d.synced) return say(`Deck ${NAMES[d.i]}: Sync off.`);
   followMaster(d, true);
-  say(`Deck ${NAMES[d.i]}: synced to the master, ${bpmText(d.bpm)} BPM` + (d.clock?.running ? '.' : ': Play starts it on the master\'s bar.'));
+  say(`Deck ${NAMES[d.i]}: synced to the master, ${bpmText(d.bpm)} BPM${foldOf(d) !== 1 ? ` (${foldText(foldOf(d))} the master's ${bpmText(masterBpm())}: its song is ${d.live?.bpm || d.songBpm})` : ''}` + (d.clock?.running ? '.' : ': Play starts it on the master\'s bar.'));
 }
 function setSynced(d, on) {
   if (d.synced && !on && !d.bendTimer && d.clock && d.clock.factor !== 1) d.clock.bend(1);   /* (the master's trim let go too; no clock: a deck emptied, assign) */
   d.synced = on;
+  if (!on) d.fold = 1;
+  showFold(d);
   d.ui?.sync?.classList.toggle('on', on); d.ui?.sync?.setAttribute('aria-pressed', String(on));
 }
 /* one bend at a time: a new one (Sync again, a nudge) replaces the one under way, and its end can't cut the new one */
@@ -535,30 +541,51 @@ function setTrim(f) {
 function steerMaster(t) {
   const o = anchorDeck();
   if (!o) { master.anchorBpm = null; master.steerEnd = 0; if (master.trim !== 1) setTrim(1); return; }
+  /* (dev.56) its tempo folded against the master's: a deck at 60 under a master at 120 keeps the master at 120, two
+     of its beats to each of the deck's (the master flipped 60 / 120 / 60 in Colin's set, 2026-12-12) */
+  const fb = foldBpm(o.live.bpm, master.bpm), k = fb / o.live.bpm;
   if (o.live.bpm !== master.anchorBpm) {   /* its LSDj's tempo, each time it changes (a tempo set here after stays) */
     master.anchorBpm = o.live.bpm;
-    if (clampBpm(o.live.bpm) !== master.bpm) { setMasterBpm(o.live.bpm); say(`Master: ${bpmText(master.bpm)} BPM, deck ${NAMES[o.i]}'s (its LSDj plays on its own clock).`);
-      logEvent(`Master: ${bpmText(master.bpm)} BPM, from deck ${NAMES[o.i]}'s LSDj (it plays on its own clock); synced decks follow.`); }
+    if (clampBpm(fb) !== master.bpm) { setMasterBpm(fb); say(`Master: ${bpmText(master.bpm)} BPM, deck ${NAMES[o.i]}'s${k !== 1 ? ` (${o.live.bpm} folded)` : ''} (its LSDj plays on its own clock).`);
+      logEvent(`Master: ${bpmText(master.bpm)} BPM, from deck ${NAMES[o.i]}'s LSDj ${o.live.bpm}${k !== 1 ? ` folded ${foldText(k)}` : ''} (it plays on its own clock); synced decks follow.`); }
   }
   if (master.steerEnd) { if (t < master.steerEnd) return; master.steerEnd = 0; setTrim(1); }
-  if (Math.abs(o.live.bpm - master.bpm) > 0.5) return;   /* another tempo chosen here: its bars aren't the master's to keep */
-  const pos = deckPos(o, t), mp = master.clock.phase(t);
-  if (pos == null || mp == null) return;
+  if (Math.abs(fb - master.bpm) > 0.5) return;   /* another tempo chosen here: its bars aren't the master's to keep */
+  const pos0 = deckPos(o, t), mp = master.clock.phase(t);
+  if (pos0 == null || mp == null) return;
+  const pos = pos0 * k;   /* (in the master's clocks) */
   const gap = offset(mp, pos), clock = 60000 / (master.bpm * PPQN);   /* clocks the master is behind it */
   if (Math.abs(gap) <= STEER_SLACK) return;
   if (Math.abs(gap) > 2 * STEER_SLACK && !decks.some(d => d.clock?.running || d.startTimer)) {
-    const m = master.clock; m.stop(); m.start(t + ((BAR - pos) % BAR) * clock); return;   /* its next bar */
+    const m = master.clock; m.stop(); m.start(t + ((BAR - pos % BAR) % BAR) * clock); return;   /* its next bar */
   }
   const most = Math.abs(gap) > 2 * STEER_SLACK ? SYNC_MAX_BEND : STEER_MAX, ms = Math.max(STEER_MIN_MS, Math.abs(gap) * clock / most);
   setTrim(1 + gap * clock / ms); master.steerEnd = t + ms;
 }
 /* a synced deck: the master's tempo; its bar onto the master's (at once: any gap; later: past the slack) */
+/* (dev.56) clocked at master × d.fold, a power of two: its song nearest its own tempo, on the master's beats (a song at
+   280 on a master at 140: ×2). Chosen while the deck isn't playing; kept while it plays (never a jump mid-song). */
+function deckFold(d, mBpm) {
+  if (d.clock?.running || d.startTimer) return d.fold || 1;
+  const song = d.live?.bpm || d.songBpm;
+  const k = song ? foldRatio(song, mBpm) : 1;
+  if (k !== (d.fold || 1)) { d.fold = k; showFold(d); }
+  return k;
+}
+function showFold(d) {
+  const b = d.ui?.sync;
+  if (!b) return;
+  const s = 'SYNC' + (d.synced && (d.fold || 1) !== 1 ? ' ' + foldText(d.fold) : '');
+  if (b.textContent !== s) b.textContent = s;
+}
+const foldOf = d => d.synced ? d.fold || 1 : 1;
 function followMaster(d, atOnce = false) {
   const t = now(), m = masterNow(t);
-  if (m.bpm && d.bpm !== clampBpm(m.bpm)) { d.bpm = clampBpm(m.bpm); d.clock?.setTempo(d.bpm); showDeckBpm(d); }
+  const k = m.bpm ? deckFold(d, m.bpm) : d.fold || 1, want = m.bpm ? clampBpm(m.bpm * k) : null;
+  if (want && d.bpm !== want) { d.bpm = want; d.clock?.setTempo(d.bpm); showDeckBpm(d); }
   if (!d.clock?.running || m.phase == null || d.bendTimer || d.nudging) return;
   if (d.clock.factor !== master.trim) d.clock.bend(master.trim);   /* (moving with the master's trim) */
-  const gap = offset(d.clock.phase(t), m.phase);
+  const g = offset(d.clock.phase(t) / k, m.phase), gap = g == null ? null : g * k;   /* (in the master's clocks, then the deck's) */
   if (gap == null || Math.abs(gap) < (atOnce ? 0.05 : LOCK_SLACK)) return;
   const {factor, ms} = syncBend(gap, d.bpm);
   if (factor !== 1) { deckBend(d, factor * master.trim, ms); noteSyncFix(d, gap, factor, t); }
@@ -1096,9 +1123,16 @@ async function poll() {
 /* why the FM-1 says LSDj stopped (0.9.98-dev.28 LIVE; link.js stopFrom), for the Log: Colin's deck A stopped as deck B
    began an install, and the Log couldn't say why (2026-11-27). '' when it doesn't say (older firmware, or not this stop) */
 const STOP_TEXT = {quiet: 'its MIDI clock went quiet for 3 s', 'midi-stop': 'a MIDI Stop reached it',
-  button: 'a button on it was pressed', lsdj: 'LSDj stopped by itself (nothing from the clock, MIDI or its buttons)'};
+  button: 'a button on it was pressed', lsdj: 'LSDj stopped by itself (nothing from the clock, MIDI or its buttons)',
+  load: 'a song was opened on it (LSDj stops to load one)', end: 'its song reached its end',
+  starved: 'its MIDI clock paused just before'};
+/* (dev.56) a clock paused this long before a stop is named, also from firmware before dev.56 (which said 'lsdj'):
+   the other deck stopped 4 times in Colin's set (2026-12-12) with its last clock 193-253 ms before, while a cart was
+   written to the other FM-1 */
+const STARVED_MS = 150;
 function stopWhy(s) {
   if (!s || s.agoMs > 10000) return '';
+  if (s.why === 'lsdj' && s.gapMs != null && s.gapMs > STARVED_MS) s = {...s, why: 'starved'};
   const clock = s.gapMs == null ? 'no MIDI clock reached it'
     : `its last MIDI clock ${s.gapMs} ms before; the longest gap in its clock while it played ${s.gapMaxMs == null ? 'over 65 s' : `${s.gapMaxMs} ms`}`;
   return `: ${STOP_TEXT[s.why]} (${clock})`;
@@ -1119,6 +1153,10 @@ function fm1Stopped(d) {
   d.seenPlaying = false; d.idlePolls = 0;
   d.clock.stop();
   say(`Deck ${NAMES[d.i]}: stopped on the FM-1${stopWhy(d.live.stop)}.`);
+  /* (dev.56) what else went on: Colin's set had the other deck stop while a cart was written, cause unproven */
+  const port = hooks.devices().some(x => x.key === d.key) ? 'its ports listed' : 'its ports NOT listed';
+  logEvent(`Deck ${NAMES[d.i]}: at the stop ${port}, clock ${d.clock.lookahead} ms ahead` +
+    (loadingDecks.size ? `, deck ${[...loadingDecks].map(i => NAMES[i]).join('/')} loading` : '') + (installing() ? ', an install running' : '') + '.');
   drawDeck(d);
 }
 /* while a deck plays, its colours are read less often: those reads queue ahead of its sends */
@@ -1806,15 +1844,18 @@ function tick() {
     const ph = d.clock?.phase(t) ?? null;
     /* not clocked by this page: the FM-1's own phrase row (0.9.98; a phrase is a bar, 4 rows a beat), as last polled */
     const own = ph == null ? fm1Row(d) : null;
-    setText(u.bpm, own != null ? String(d.live.bpm) : bpmText(d.bpm * (d.clock?.factor || 1)));
+    /* (dev.56) the deck's tempo as set; Sync's short bends and the master's trim only as ▲ / ▼ (it read 176 or 172 for a
+       deck synced at 174 in Colin's set, 2026-12-12, which looked like a wrong tempo) */
+    const bend = own != null ? 1 : d.clock?.factor || 1;
+    setText(u.bpm, own != null ? String(d.live.bpm) : bpmText(d.bpm) + (bend > 1.003 ? '▲' : bend < 0.997 ? '▼' : ''));
     /* the pitch against the master: the fader (unless held) and its percentage */
     /* the percentage as it is; the fader's range widens to hold it (not kept: the one chosen comes back with Range) */
-    const pf = pitchFree(d.bpm, masterBpm()), want = rangeFor(pf, d.rangeChosen);
+    const pf = pitchFree(d.bpm, masterBpm() * foldOf(d)), want = rangeFor(pf, d.rangeChosen);
     if (want !== d.range && !u.pitchHeld) setRange(d, want);
     const pv = pitchValue(d), pt = `${pf > 0 ? '+' : pf < 0 ? '−' : '±'}${(Math.abs(pf) / 100).toFixed(2)} %`;
     if (u.pitchTxt && u.pitchTxt.textContent !== pt) u.pitchTxt.textContent = pt;
     if (u.pitch && !u.pitchHeld && u.pitch.ownerDocument.activeElement !== u.pitch && +u.pitch.value !== pv) u.pitch.value = pv;
-    const gap = offset(ph, m.phase);
+    const fk = foldOf(d), g0 = offset(ph == null ? null : ph / fk, m.phase), gap = g0 == null ? null : g0 * fk;
     /* waiting to start (Start on): the count-in on PLAY, beats on the last bar, else bars */
     const waiting = d.startTimer || (d.clock?.running && t < (d.startAt || 0));
     const left = waiting ? countIn(d.startAt, startRef(d, t)?.bpm || d.bpm, t) : null;
@@ -1941,11 +1982,19 @@ async function deckMidi(d, l) {
    SYNC = LSDJ too (2026-11-19); only the master clock's own FM-1 is never changed (to lead, choose it as the master clock) */
 /* this deck's FM-1 is the one the master clock comes from (Master › Clock from its input) */
 const isMasterFm1 = d => master.source !== 'page' && hooks.linkFor(d.key)?.input?.id === master.source;
-const SYNC_RETRY_MS = 2000;
+const SYNC_RETRY_MS = 2000, SYNC_NULL_MS = 5000;
+/* (dev.56) the FM-1 puts SYNC back to KEYBD itself after a song load while this page is attached (INFO SYNC guard):
+   what the page still sets (a song that had it before) goes to the Log only; Colin's set had ~50 such lines on screen */
+const syncGuarded = d => d.kind === 'fm1' && !!hooks.devices().find(x => x.key === d.key)?.syncGuard;
 async function lsdjSync(d, l) {
   const s = d.live?.sync;
   if (fwOf(d) < 998) return;   /* (older firmware doesn't say: the help says how) */
-  if (s == null) return setWarn(d, 'sync', 'This FM-1 can\'t read this LSDj\'s SYNC: set PROJECT › SYNC = KEYBD on LSDj.');
+  /* (dev.56) unreadable for SYNC_NULL_MS in a row before it's said: a song loading reads as nothing for a moment */
+  if (s == null) {
+    d.syncNullAt ??= now();
+    return now() - d.syncNullAt >= SYNC_NULL_MS ? setWarn(d, 'sync', 'This FM-1 can\'t read this LSDj\'s SYNC: set PROJECT › SYNC = KEYBD on LSDj.') : undefined;
+  }
+  d.syncNullAt = null;
   if (s === 'keybd') { d.syncTried = null; return setWarn(d, 'sync', ''); }
   /* nothing changed before the FM-1's MIDI settings are read (deckMidi, a moment after the deck takes it): a poll
      before that saw CLOCK OUT as off and set a leading FM-1 (SYNC = LSDJ) to KEYBD, and it stopped sending its clock
@@ -1969,10 +2018,12 @@ async function lsdjSync(d, l) {
      2026-11-17); it stays (harness/out/sync_stick_emu.mjs: KEYBD 20 s on, the song's own SYNC after a load). */
   if (r === 'ok') {
     setWarn(d, 'sync', '');
-    if (!again) say(`Deck ${NAMES[d.i]}: set LSDj's SYNC from ${SYNC_NAME[s]} to KEYBD ` + (d.syncSetOnce
+    const text = `Deck ${NAMES[d.i]}: set LSDj's SYNC from ${SYNC_NAME[s]} to KEYBD ` + (d.syncSetOnce
       ? `again: the song LSDj has open now keeps its own SYNC (a song sent or opened brings it back).`
       : `(the FM-1 switches it to MIDI while this page plays it).`) +
-      (s === 'lsdj' && d.clockOut ? ' To have this FM-1 lead the others instead, choose it as the master clock.' : ''));
+      (s === 'lsdj' && d.clockOut ? ' To have this FM-1 lead the others instead, choose it as the master clock.' : '');
+    /* on screen once a deck (the first time, and not when the FM-1 guards it itself); after that, the Log */
+    if (!again) { if (d.syncSetOnce || syncGuarded(d)) logEvent(text); else say(text); }
     d.syncSetOnce = true;
   }
   else if (r === 'playing') d.syncTried = null;   /* (next poll) */
@@ -2127,28 +2178,72 @@ let seenFm1s = new Map();   /* key -> {title, fw, crc}: what each FM-1 in the li
    ports again in the same moment, and the new ports were already in the list when its deck emptied, so it never took
    them back): a deck's FM-1 is looked for among the ports that weren't there before it went */
 let prevKeys = new Set();
+/* (dev.56) Install's install on an FM-1 a deck has: the deck stops and lets go of it as the crate's own does, and
+   takes it back by itself when it's found again (its number, else its LSDj), Sync as it was. Returns the decks' names. */
+export function djRelease(key) {
+  const names = [];
+  for (const d of decks) {
+    if (d.kind !== 'fm1' || d.key !== key) continue;
+    const was = seenFm1s.get(key);
+    const gone = {key, uid: d.uid || null, playing: false, synced: !!d.synced, others: new Set([...prevKeys].filter(k => k !== key)),
+      info: was && {title: was.title, firmware: was.fw, saveCrc: was.crc}};
+    d.clock?.stop(); setSynced(d, false); deckBend(d, 1); d.nudging = false;
+    void assign(d, '');
+    d.gone = gone;
+    names.push(NAMES[d.i]);
+    logEvent(`Deck ${NAMES[d.i]}: let go of its FM-1 (${key}) for Install's install; it takes it back when it's found again.`);
+  }
+  if (names.length) draw();
+  return names;
+}
+/* the decks playing on that FM-1 now (Install says so before it goes ahead) */
+export const djPlayingOn = key => decks.filter(d => d.kind === 'fm1' && d.key === key && (d.clock?.running || d.live?.playing)).map(d => NAMES[d.i]);
 export const DJ_HOLD = {ms: 15000};   /* (tests make it shorter) */
 /* a held deck's FM-1 is back (key: its ports now): the running clock goes to them; whether its LSDj still plays is
    seen on the next LIVE (fm1Stopped: not playing there, it restarted meanwhile, so it starts again from the next bar) */
 function rejoin(d, key) {
   const h = d.hold; clearTimeout(h.timer); d.hold = null;
-  if (key !== h.key) {   /* its .sav label follows it to the new ports */
-    const m = savsSent();
-    if (m[h.key]) { m[key] = m[h.key]; delete m[h.key]; store.set(SAVS, JSON.stringify(m)); }
-  }
-  if (d.clockPort) d.clock?.removeTarget(d.clockPort);
-  d.key = key; d.clockPort = deckOut(d);
-  if (d.clock && d.clockPort) d.clock.addTarget(d.clockPort);
-  d.seenPlaying = false; d.idlePolls = 0;
+  moveDeck(d, h.key, key);
   const why = key !== h.key ? `on new ports, ${h.key} -> ${key}` : `on its ports, ${key}`;
   d.rejoin = {at: now(), why};
   setTimeout(() => { if (d.rejoin?.why === why) d.rejoin = null; }, 8000);   /* (no LIVE by then: left as it is) */
   logEvent(`Deck ${NAMES[d.i]}: its FM-1 is back (${why}); its clock went on, no Stop or Start sent.`);
   drawLabel(d); draw(); crateRedraw();
 }
+/* the deck onto its FM-1's new ports (or the same), its clock and .sav label with it: no Stop, no Start */
+function moveDeck(d, from, key) {
+  if (key !== from) {   /* its .sav label follows it to the new ports */
+    const m = savsSent();
+    if (m[from]) { m[key] = m[from]; delete m[from]; store.set(SAVS, JSON.stringify(m)); }
+  }
+  if (d.clockPort) d.clock?.removeTarget(d.clockPort);
+  d.key = key; d.clockPort = deckOut(d);
+  if (d.clock && d.clockPort) d.clock.addTarget(d.clockPort);
+  d.seenPlaying = false; d.idlePolls = 0;
+}
+/* (dev.56) an FM-1 that says its own number (INFO's ID, its flash chip's: firmware 0.9.98-dev.56 on) is matched by it,
+   and by nothing else: two FM-1s swapped decks after one restarted in Colin's set (2026-12-12; Windows hands out port
+   names by order of arrival, and both ran the same LSDj). x: a device; id: a deck's remembered number */
+const uidHex = u => (u >>> 0).toString(16).toUpperCase().padStart(8, '0');
+const backByUid = (free, uid) => uid ? free.find(x => x.uid === uid) || null : null;
+/* candidates for the old matching (same LSDj, firmware, songs) when the deck's FM-1 has no number: those without one */
+const noUid = (free, uid) => uid ? free.filter(x => !x.uid) : free;
 export function djDevicesChanged() {
   fwCache.clear();
   const list = hooks.devices();
+  /* (dev.56) a deck's FM-1 still here under new port names (another FM-1 restarted): kept, its clock running on */
+  for (const d of decks) {
+    if (d.kind !== 'fm1' || !d.key || d.hold) continue;
+    const x = list.find(x => x.key === d.key);
+    if (x) { if (x.uid) d.uid = x.uid; continue; }
+    const y = d.uid && list.find(y => y.uid === d.uid && !decks.some(o => o !== d && o.key === y.key));
+    if (!y) continue;
+    const from = d.key;
+    moveDeck(d, from, y.key);
+    if (d.clock?.running) { const why = `on new ports, ${from} -> ${y.key}`; d.rejoin = {at: now(), why}; setTimeout(() => { if (d.rejoin?.why === why) d.rejoin = null; }, 8000); }
+    logEvent(`Deck ${NAMES[d.i]}: its FM-1 (number ${uidHex(d.uid)}) is on new ports, ${from} -> ${y.key}: kept, nothing stopped.`);
+    drawLabel(d);
+  }
   /* a playing deck's FM-1 gone: held first, its clock running on (Colin, 2026-12-03: loading a cartridge on deck B
      stuttered deck A and started it again on another chain. B's FM-1 restarting has Windows name A's ports again; A's
      deck emptied (a MIDI Stop) and, back, played again (a Start: LSDj starts from its cursor's chain)). Back within
@@ -2156,7 +2251,7 @@ export function djDevicesChanged() {
      (LSDj waits for them: a short stutter). Not back by then: emptied as below. */
   for (const d of decks) if (d.kind === 'fm1' && !d.hold && d.clock?.running && !list.some(x => x.key === d.key)) {
     const was = seenFm1s.get(d.key);
-    d.hold = {key: d.key, others: new Set([...prevKeys].filter(k => k !== d.key)),
+    d.hold = {key: d.key, uid: d.uid || null, others: new Set([...prevKeys].filter(k => k !== d.key)),
       info: was && {title: was.title, firmware: was.fw, saveCrc: was.crc},
       timer: setTimeout(() => { if (d.hold) { d.hold.expired = true; djDevicesChanged(); } }, DJ_HOLD.ms)};
     logEvent(`Deck ${NAMES[d.i]}: its FM-1 (${d.key}) went away while playing; its clock runs on for ${DJ_HOLD.ms / 1000} s in case it comes back (Windows names an FM-1's ports again when another one restarts).`);
@@ -2165,14 +2260,15 @@ export function djDevicesChanged() {
     const h = d.hold;
     if (!h || h.expired) continue;
     const free = list.filter(x => !decks.some(o => o !== d && o.key === x.key));
-    const back = free.find(x => x.key === h.key) || sameFm1(free.filter(x => !h.others.has(x.key)), h.info, x => ({title: x.title, firmware: x.fw, saveCrc: x.crc}));
+    const back = backByUid(free, h.uid) || (h.uid ? null : free.find(x => x.key === h.key && !x.uid))
+      || sameFm1(noUid(free, h.uid).filter(x => !h.others.has(x.key)), h.info, x => ({title: x.title, firmware: x.fw, saveCrc: x.crc}));
     if (back) rejoin(d, back.key);
   }
   /* its FM-1 gone (pulled, a USB hiccup, or it didn't answer a search): the deck empties, and remembers it, playing
      and Sync included, so it takes it back by itself when it's found again (until another is chosen here) */
   for (const d of decks) if (d.kind === 'fm1' && (!d.hold || d.hold.expired) && !list.some(x => x.key === d.key)) {
     const was = seenFm1s.get(d.key);
-    d.gone = {key: d.key, playing: !!d.clock?.running, synced: !!d.synced, others: new Set([...prevKeys].filter(k => k !== d.key)),
+    d.gone = {key: d.key, uid: d.uid || null, playing: !!d.clock?.running, synced: !!d.synced, others: new Set([...prevKeys].filter(k => k !== d.key)),
       info: was && {title: was.title, firmware: was.fw, saveCrc: was.crc}};
     logEvent(`Deck ${NAMES[d.i]}: its FM-1 (${d.key}) went away${d.gone.playing ? ' while playing' : ''}.`);
     showStatus(`Deck ${NAMES[d.i]}: its FM-1 went away. It comes back to this deck by itself when it's found again.`);
@@ -2184,7 +2280,8 @@ export function djDevicesChanged() {
     /* the same ports, or (Windows numbers them again when it comes back) a new FM-1 on no deck, not one of those
        there when it went, that runs the same firmware and LSDj (its songs' checksum deciding between two) */
     const free = list.filter(x => !decks.some(o => o.key === x.key));
-    const back = free.find(x => x.key === g.key) || sameFm1(free.filter(x => !g.others.has(x.key)), g.info, x => ({title: x.title, firmware: x.fw, saveCrc: x.crc}));
+    const back = backByUid(free, g.uid) || (g.uid ? null : free.find(x => x.key === g.key && !x.uid))
+      || sameFm1(noUid(free, g.uid).filter(x => !g.others.has(x.key)), g.info, x => ({title: x.title, firmware: x.fw, saveCrc: x.crc}));
     if (!back) continue;
     d.gone = null;
     if (back.key !== g.key) {   /* its .sav label follows it to the new ports */
@@ -2212,6 +2309,16 @@ let lastSeen = '';
    touch (the other deck's gear, the mixer, an outside master clock: the FM-1s themselves come from app.js), and the
    cover while one loads */
 let crateBox = null;
+/* (dev.56) the clocks further ahead while a deck loads or the Install page installs: Colin's set, 2026-12-12, the other
+   deck stopped while a cart was made and written (the page's main thread busy for seconds) */
+const loadingDecks = new Set();
+let slack = 0;
+const clockAhead = () => slack || loadingDecks.size || installing() ? LOOKAHEAD_BUSY_MS : LOOKAHEAD_MS;
+function setClockAhead() {
+  const ms = clockAhead();
+  for (const d of decks) if (d.clock && d.clock.lookahead !== ms) d.clock.lookahead = ms;
+}
+document.addEventListener('firmware-install-state', setClockAhead);
 setCrateHooks({}, {
   barButton: () => tray3d?.toggle || null,   /* (the 3D FM-1s' button on the crate's bar) */
   pane: () => tray3d?.row || null,   /* (the 3D FM-1s in the crate's pane) */
@@ -2224,7 +2331,10 @@ setCrateHooks({}, {
   songLoaded: i => { if (decks[i]) decks[i].adoptSong = true; },   /* (its tempo from the next poll: songTempo) */
   avoid: i => [...decks.filter(d => d.i !== i && d.key && d.kind !== 'fm1').map(d => d.key),
     mixer.inId, mixer.outId, master.source !== 'page' ? master.source : ''].filter(Boolean),
+  slack: on => { slack = Math.max(0, slack + (on ? 1 : -1)); setClockAhead(); },
   loading: (i, text, n, t) => {
+    if (text == null) loadingDecks.delete(i); else loadingDecks.add(i);
+    setClockAhead();
     const u = decks[i].ui, d = decks[i];
     if (!u) return;
     u.loadEl.hidden = text == null; u.box.classList.toggle('loading', text != null);

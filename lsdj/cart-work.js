@@ -10,6 +10,9 @@ export function cartWork(type, m = {}, transfer = []) {
     onerror: e => { for (const p of pending.values()) p.reject(Error(e.message || 'The cartridge maker stopped.')); pending.clear(); }});
   return new Promise((resolve, reject) => { const id = nextId++; pending.set(id, {resolve, reject}); worker.postMessage({id, type, ...m}, transfer); });
 }
+/* (dev.56) the firmware for an LSDj with these kits (lsdj-firmware.js prepareLsdjFirmware), made in the worker */
+export const prepareInWorker = (rom, kits, template, metadata, versions) =>
+  cartWork('prepare', {rom: rom.slice(), kits, template: template.slice(), metadata, versions});
 /* songs (.savs) and their LSDj -> cartridges that fit the FM-1 (cart-core.js fitCarts); cap: its cartridge space in bytes */
 export const fitInWorker = ({rom, savs, each = false, cap = 502016}) =>
   cartWork('fit', {rom: rom.slice(), savs: savs.map(s => ({name: s.name, bytes: s.bytes.slice()})), capacity: cap, each});

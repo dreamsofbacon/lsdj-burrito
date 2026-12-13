@@ -17,6 +17,12 @@ self.onmessage = async ({data: {id, type, ...m}}) => {
     else if (type === 'autosort') result = autoSort(st, m.req, m.capacity);
     else if (type === 'buildstudio') { result = buildStudio(st, m.ids, m.titles); transfer = result.flatMap(c => [c.rom.buffer, c.sav.buffer]); }
     else if (type === 'fit') { result = fitCarts(m); transfer = result.flatMap(c => [c.rom.buffer, c.sav.buffer]); }
+    /* (dev.56) a crate card's firmware (lsdj-firmware.js): seconds of hashing and packing, off the decks' thread */
+    else if (type === 'prepare') {
+      const {prepareLsdjFirmware} = await import('./lsdj-firmware.js');
+      result = await prepareLsdjFirmware(m.rom, m.kits, m.template, m.metadata, {versions: m.versions, experimental: true});
+      transfer = [result.bytes.buffer, ...(result.slot ? [result.slot.buffer] : [])];
+    }
     else if (type === 'clear') Object.assign(st, newState(), {libRoms: st.libRoms, kitFiles: st.kitFiles.filter(k => !k.project), built: st.built, full: st.full});
     self.postMessage({id, ok: true, result}, transfer);
   } catch (e) { self.postMessage({id, ok: false, error: String(e?.message ?? e)}); }
