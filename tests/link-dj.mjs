@@ -233,6 +233,12 @@ for (const [name, d, words, batt] of [
   const {link} = fake(() => [0, w.flatMap(le)]);
   assert.deepEqual(await link.lastRestart(), {kind: 'hang', count: 1, p33: 0, pc: 0x0200EFFA, rets: 0x134, uptimeMs: 848000, vec: 254, p3: 0x40, passes: 0, build: 932226441,
     load: {share: 99.8, ring: 40, rxPend: true, overflow: false, moves: 0, scanUs: 180, audUs: null, irqs: null, sx: null}}); }
+/* (0.9.98-dev.57, a watchdog reset: 0x57, the scan's and the sound's last PCs, the last mark and the two before it) */
+{ const le = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+  const w = [0x57020000, 0x0201A0B0, 0x01C00F10, 0x14123456, 0x04 << 8 | 0x07 << 16 | 0x13 << 24, 3323746907];
+  const {link} = fake(() => [0, w.flatMap(le)]);
+  assert.deepEqual(await link.lastRestart(), {kind: 'watchdog', count: 0, p33: 0, pc: 0, rets: 0, uptimeMs: null, vec: 0, p3: 4, passes: 0, build: 3323746907, load: null,
+    where: {scanPc: 0x0201A0B0, soundPc: 0x01C00F10, mark: 0x14, markAt: 0x123456, before: [0x13, 0x07]}}); }
 { const {link} = fake(() => [1, []]); assert.equal(await link.lastRestart(), null, 'none kept / older firmware'); }
 { const {link} = fake(() => [0, [1, 2, 3]]); await assert.rejects(link.lastRestart(), /Invalid kept restart/); }
 assert.equal(resetCause(null), null);

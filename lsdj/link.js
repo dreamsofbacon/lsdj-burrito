@@ -508,7 +508,7 @@ export class Link {
     if (r.data.length !== 24) throw new LinkError('Invalid kept restart from the FM-1.');
     const w = Array.from({length: 6}, (_, i) => rd32(r.data, 4 * i));
     const v = w[0] >>> 24;
-    if (v !== 0x52 && v !== 0x53) return null;
+    if (v !== 0x52 && v !== 0x53 && v !== 0x57) return null;
     const o = {kind: [null, 'crash', 'watchdog', 'hang'][w[0] >> 16 & 255] ?? null, count: w[0] & 255, p33: w[0] >> 8 & 255,
       pc: w[1], rets: w[2], uptimeMs: w[3], vec: w[4] & 255, p3: w[4] >> 8 & 255, passes: w[4] >>> 16, build: w[5], load: null};
     /* (0.9.98-dev.23, a hang: 0x53, its load packed in words 2 and 3; the uptime in whole seconds) */
@@ -516,6 +516,11 @@ export class Link {
       o.rets = w[2] & 0xFFF; o.uptimeMs = (w[3] & 0x3FFFF) * 1000;
       o.load = {share: (w[2] >>> 12 & 1023) / 10, ring: w[2] >>> 22 & 127, rxPend: !!(w[2] >>> 29 & 1), overflow: !!(w[2] >>> 30 & 1),
         moves: w[3] >>> 18 & 63, scanUs: (w[3] >>> 24) * 20, audUs: null, irqs: null, sx: null};
+    }
+    /* (0.9.98-dev.57, a watchdog reset: 0x57, where it was, from the trail the FM-1 kept until it started again) */
+    if (v === 0x57) {
+      o.pc = 0; o.rets = 0; o.uptimeMs = null; o.passes = 0;
+      o.where = {scanPc: w[1], soundPc: w[2], mark: w[3] >>> 24, markAt: w[3] & 0xFFFFFF, before: [w[4] >>> 24 & 255, w[4] >>> 16 & 255]};
     }
     return o;
   }

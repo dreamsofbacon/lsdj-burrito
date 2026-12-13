@@ -527,10 +527,12 @@ async function checkRestarts() {
     try { lk = await l.lastRestart?.(); } catch { lk = null; }
     if (lk?.kind && !(r?.crash && r.crash.pc === lk.pc && (lk.load ? Math.floor(r.crash.uptimeMs / 1000) * 1000 : r.crash.uptimeMs) === lk.uptimeMs)) {
       const h = n => `0x${(n >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
-      const where = lk.kind === 'watchdog' ? 'the watchdog (CPU0 stopped answering; no record of where)'
+      const where = lk.kind === 'watchdog' ? (lk.where   /* (dev.57: where it was, kept) */
+          ? `the watchdog (CPU0 stopped answering; its main loop's last marks ${lk.where.before.join(', ')}, ${lk.where.mark}; the scan interrupt last at ${h(lk.where.scanPc)}, the sound interrupt at ${h(lk.where.soundPc)})`
+          : 'the watchdog (CPU0 stopped answering; no record of where)')
         : lk.kind === 'hang' ? `a hang: CPU0 stuck at ${h(lk.pc)} (${lk.rets ? `link op 0x${(lk.rets & 0x3F).toString(16).toUpperCase().padStart(2, '0')}` : 'no link op'}; P33 timeouts ${lk.p33}; main-loop passes ${lk.passes}${hangLoad(lk.load)})`
         : `a crash at ${h(lk.pc)} (vector ${lk.vec}, return ${h(lk.rets)})`;
-      logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): its last unplanned restart, kept from before: ${where}, after ${Math.round(lk.uptimeMs / 1000)} s running; reset cause 0x${lk.p3.toString(16).padStart(2, '0')}; build ${lk.build}.`);
+      logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): its last unplanned restart, kept from before: ${where}${lk.uptimeMs ? `, after ${Math.round(lk.uptimeMs / 1000)} s running` : ''}; reset cause 0x${lk.p3.toString(16).padStart(2, '0')}; build ${lk.build}.`);
     }
     if (r?.cpu1Fault) { logEvent(`FM-1 ${fm1No(d)} (${d.info.title || 'no LSDj'}, ${d.info.firmware}): ${cpu1FaultText(r.cpu1Fault)} (since power-on).`); await cpu1FaultDetail(d, l); }   /* (dev.33; dev.42 in full) */
     const cause = resetCause(r);
