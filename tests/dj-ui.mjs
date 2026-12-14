@@ -233,6 +233,13 @@ export async function runDjUiTests() {
       assert(startOn && from && startOn.value === 'chain' && from.value === 'deck', `Play starts: next chain, on the other deck: ${startOn?.value} ${from?.value}`);
       deckBEl0().querySelector('.dj-play').click();   /* B stopped */
       assert(!deckB.clock.running, 'B stopped for 3c');
+      /* Next chain counts on the other deck only (the master has no chains, Colin 2026-12-14): master greyed out, and
+         a deck on the master moved to the deck when Next chain is picked */
+      assert(from.options[1].value === 'master' && from.options[1].disabled, 'Next chain: the master is no choice');
+      choose(startOn, '2');
+      assert(!from.options[1].disabled, 'Every 2 bars: the master is a choice again');
+      choose(from, 'master'); choose(startOn, 'chain');
+      assert(from.value === 'deck' && deckB.startFrom === 'deck' && localStorage.getItem('dj-start-from-1') === 'deck', `Next chain moves the count to the deck: ${from.value}`);
       choose(startOn, '2');
       assert(localStorage.getItem('dj-start-on-1') === '2' && document.querySelector('select[aria-label="Deck A Play starts"]').value === 'chain', 'kept, for deck B only');
       const deckA = djState().decks[0];

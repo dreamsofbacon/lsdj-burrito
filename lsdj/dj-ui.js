@@ -88,7 +88,8 @@ const mixer = {id: store.get('dj-mixer', 'none'), inId: store.get('dj-mixer-in',
 /* Play's start, each deck's own: startOn when (dj.js START_ON), counted on startFrom: 'deck' (the other deck while it
    plays: its LSDj's phrases, else the master) or 'master'. A deck with nothing kept takes the old shared choice. */
 const loadStartOn = i => { const v = store.get(`dj-start-on-${i}`, store.get('dj-start-on', 'chain')); return START_ON.some(s => s[0] === v) ? v : 'chain'; };
-const loadStartFrom = i => store.get(`dj-start-from-${i}`, store.get('dj-start-from', 'deck')) === 'master' ? 'master' : 'deck';
+/* "Next chain" counts on the other deck only: the master is a clock, it has no chains (Colin 2026-12-14) */
+const loadStartFrom = i => loadStartOn(i) !== 'chain' && store.get(`dj-start-from-${i}`, store.get('dj-start-from', 'deck')) === 'master' ? 'master' : 'deck';
 const decks = [0, 1].map(i => ({i, key: '', kind: '', vstart: 0, bpm: master.bpm, clock: null, live: null, fx: null, rv: null, base: null,
   startOn: loadStartOn(i), startFrom: loadStartFrom(i),   /* Play's start, each deck's own (dj.js START_ON) */
   notesFrom: store.get(`dj-notes-from-${i}`, ''), noteIn: null,   /* notes to its LSDj's keyboard (deckNotes) */
@@ -1551,13 +1552,21 @@ function drawDeck(d) {
 
   /* the utility line: whose effects, and what the FM-1 says */
   const by = (k) => sel([['fm1', 'FM-1', !fm1], ['mixer', 'mixer', !preset(mixer.id).out]], d[k], v => { d[k] = v; }, 'Whose effect');
+  /* counted on: the master is no choice with Next chain (it has no chains); picking Next chain moves it to the deck */
+  const fromSel = sel([['deck', 'the other deck'], ['master', 'the master']], d.startFrom, v => { d.startFrom = v; store.set(`dj-start-from-${d.i}`, v); }, `Deck ${NAMES[d.i]} count the start on`);
+  const fromChoice = () => {
+    const chain = d.startOn === 'chain';
+    fromSel.options[1].disabled = chain;
+    if (chain && d.startFrom === 'master') { d.startFrom = 'deck'; store.set(`dj-start-from-${d.i}`, 'deck'); fromSel.value = 'deck'; }
+  };
+  fromChoice();
   const util = el('div', {className: 'dj-util dj-small'},
     el('label', {}, 'Throws by ', by('throwBy')), el('label', {}, 'Filter by ', by('filterBy')),
     /* Play's start, this deck's own (dj.js START_ON) */
     el('label', {className: 'dj-small dj-starton', title: 'When this deck\'s PLAY starts it. A bar is one LSDj phrase (16 rows): "Next bar" starts on the other deck\'s next row 00 ("Next chain": its next chain); 2 to 16 bars count from where that deck started (the master when the other deck has nothing playing or waiting). PLAY counts down meanwhile; press it again to cancel.'},
-      'Play starts ', sel(START_ON.map(([k, t]) => [k, t]), d.startOn, v => { d.startOn = v; store.set(`dj-start-on-${d.i}`, v); }, `Deck ${NAMES[d.i]} Play starts`)),
-    el('label', {className: 'dj-small dj-starton', title: 'Counted on the other deck while it plays (its LSDj\'s phrases), or always on the master clock'},
-      'counted on ', sel([['deck', 'the other deck'], ['master', 'the master']], d.startFrom, v => { d.startFrom = v; store.set(`dj-start-from-${d.i}`, v); }, `Deck ${NAMES[d.i]} count the start on`)),
+      'Play starts ', sel(START_ON.map(([k, t]) => [k, t]), d.startOn, v => { d.startOn = v; store.set(`dj-start-on-${d.i}`, v); fromChoice(); }, `Deck ${NAMES[d.i]} Play starts`)),
+    el('label', {className: 'dj-small dj-starton', title: 'Counted on the other deck while it plays (its LSDj\'s phrases), or always on the master clock. Next chain counts on the other deck only: the master has no chains.'},
+      'counted on ', fromSel),
     fm1 ? el('label', {className: 'dj-small dj-notes', title: 'Notes to this LSDj\'s keyboard (set its PROJECT > SYNC to KEYBD; a real FM-1 needs its MIDI NOTE IN on). Computer keys: Z S X D C V … and Q 2 W 3 E … like a tracker, to the deck last clicked; - and = change the octave.'},
       'Notes from ', sel(noteChoices(d), d.notesFrom, v => { d.notesFrom = v; store.set(`dj-notes-from-${d.i}`, v); deckNotes(d); if (v === 'keys') keyDeck(d); else d.ui?.box.classList.remove('dj-keyed'); }, `Deck ${NAMES[d.i]} notes from`)) : null,
     fm1 && !has98 ? el('span', {textContent: 'Hold and Rows need 0.9.98.'}) : null);
