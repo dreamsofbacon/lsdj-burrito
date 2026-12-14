@@ -2325,6 +2325,7 @@ setCrateHooks({}, {
   opened: () => { if (tray3dOpen) setTray3d(false); },   /* (the cards and the 3D FM-1s share the room under the decks) */
   decks: () => decks.map(d => ({i: d.i, name: NAMES[d.i], kind: d.kind, key: d.key || null})),
   held: i => heldSav(decks[i])?.crc ?? null,   /* (the crate's ON A / ON B: the checksum of the .sav that deck's FM-1 holds) */
+  playing: i => !!decks[i] && keysState(decks[i]) !== 'stopped',   /* (the crate's set: Load next goes to a deck not playing) */
   artChanged: () => decks.forEach(paintArt),   /* (a card's deck template chosen or changed) */
   stop: i => { const d = decks[i]; d.clock?.stop(); setSynced(d, false); deckBend(d, 1); d.nudging = false; draw(); },
   assign: (i, key) => assign(decks[i], key ? `fm1:${key}` : ''),

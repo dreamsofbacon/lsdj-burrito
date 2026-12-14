@@ -7,7 +7,7 @@
 <title>Dreamy_bacon's LSDJ Burrito</title>
 <!-- every module the page imports at start, fetched at once instead of one import level at a time (tests/preload.mjs) -->
 <link rel="modulepreload" href="lsdj/lsdj-rom.js"><link rel="modulepreload" href="lsdj/lsdj-firmware.js"><link rel="modulepreload" href="lsdj/kits-ui.js"><link rel="modulepreload" href="lsdj/songs-ui.js"><link rel="modulepreload" href="lsdj/lsdj-kit.js"><link rel="modulepreload" href="lsdj/lsdj-usage.js"><link rel="modulepreload" href="lsdj/gamepad.js"><link rel="modulepreload" href="lsdj/link.js"><link rel="modulepreload" href="lsdj/save-file.js"><link rel="modulepreload" href="lsdj/page-theme.js"><link rel="modulepreload" href="lsdj/crate-ui.js"><link rel="modulepreload" href="lsdj/conn-log.js"><link rel="modulepreload" href="lsdj/fm1-numbers.js"><link rel="modulepreload" href="lsdj/backups.js"><link rel="modulepreload" href="lsdj/cartridges.js"><link rel="modulepreload" href="lsdj/carts-ui.js"><link rel="modulepreload" href="lsdj/choose-lsdj.js"><link rel="modulepreload" href="lsdj/choose-fm1.js"><link rel="modulepreload" href="lsdj/arm.js"><link rel="modulepreload" href="lsdj/burrito-file.js"><link rel="modulepreload" href="lsdj/unzip.js"><link rel="modulepreload" href="lsdj/deck-art.js"><link rel="modulepreload" href="lsdj/fx-model.js"><link rel="modulepreload" href="lsdj/fx-diagram.js">
-<link rel="modulepreload" href="lsdj/zip.js"><link rel="modulepreload" href="lsdj/midiclock.js"><link rel="modulepreload" href="lsdj/dj-ui.js"><link rel="modulepreload" href="lsdj/usb-audio.js"><link rel="modulepreload" href="lsdj/screen.js"><link rel="modulepreload" href="lsdj/popout.js"><link rel="modulepreload" href="lsdj/install.js"><link rel="modulepreload" href="lsdj/swap.js"><link rel="modulepreload" href="emulator/core.js"><link rel="modulepreload" href="emulator/panel.js"><link rel="modulepreload" href="emulator/face.js"><link rel="modulepreload" href="emulator/save-flash.js"><link rel="modulepreload" href="emulator/virtual-decks.js"><link rel="modulepreload" href="vendor/fm1pkg.js"><link rel="modulepreload" href="lsdj/lsdj-sav.js"><link rel="modulepreload" href="lsdj/crate.js">
+<link rel="modulepreload" href="lsdj/zip.js"><link rel="modulepreload" href="lsdj/midiclock.js"><link rel="modulepreload" href="lsdj/dj-ui.js"><link rel="modulepreload" href="lsdj/usb-audio.js"><link rel="modulepreload" href="lsdj/screen.js"><link rel="modulepreload" href="lsdj/popout.js"><link rel="modulepreload" href="lsdj/install.js"><link rel="modulepreload" href="lsdj/swap.js"><link rel="modulepreload" href="emulator/core.js"><link rel="modulepreload" href="emulator/panel.js"><link rel="modulepreload" href="emulator/face.js"><link rel="modulepreload" href="emulator/save-flash.js"><link rel="modulepreload" href="emulator/virtual-decks.js"><link rel="modulepreload" href="vendor/fm1pkg.js"><link rel="modulepreload" href="lsdj/lsdj-sav.js"><link rel="modulepreload" href="lsdj/crate.js"><link rel="modulepreload" href="lsdj/setlist.js">
 <link rel="modulepreload" href="lsdj/kit-library.js"><link rel="modulepreload" href="lsdj/dj.js"><link rel="modulepreload" href="lsdj/dj-info.js"><link rel="modulepreload" href="lsdj/mixers.js"><link rel="modulepreload" href="lsdj/dj-tempo.js"><link rel="modulepreload" href="lsdj/dj-fx.js"><link rel="modulepreload" href="lsdj/song-key.js"><link rel="modulepreload" href="vendor/fm1ota.js"><link rel="modulepreload" href="lsdj/lsdj-sets.js"><link rel="modulepreload" href="lsdj/cart-work.js"><link rel="modulepreload" href="lsdj/cart-label.js"><link rel="modulepreload" href="lsdj/cart-face.js"><link rel="modulepreload" href="lsdj/studio-ui.js"><link rel="modulepreload" href="lsdj/presets-ui.js"><link rel="modulepreload" href="lsdj/presets.js">
 <script>/* the dev page (dreamsofbacon.github.io/lsdj-burrito-dev/, the site's dev branch): a banner, DEV in the
    title and its own app name; the same code is harmless on the live page */
@@ -620,6 +620,39 @@ input.cf-name::placeholder{color:inherit;opacity:.65}
 .crate-songview .crate-song.on-deck{border-color:var(--accent)}
 .crate-songview .crate-song .crate-on{grid-column:auto}
 .crate-songview .crate-ask{position:static;grid-column:1/-1;border-radius:6px;box-shadow:none}
+.crate-addset{opacity:.75}
+/* the Set view (crate-ui.js drawSetView): the set's bar, Up next with Load next, then its songs in order */
+.set-view{display:flex;flex-direction:column;gap:6px;text-align:left}
+.set-bar{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.set-bar button,.set-bar select{padding:3px 9px;font-size:12px;min-height:0}
+.set-name{flex:0 1 200px;min-width:90px;padding:3px 7px;font:700 13px var(--font-body);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:5px}
+.set-bar .set-remove{margin-left:auto;color:var(--bad)}
+.set-ask{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:12px}
+.set-ask .danger{background:var(--bad);color:#fff;border-color:var(--bad)}
+.set-next{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:7px 10px;border-radius:8px;border:1px solid var(--accent);background:var(--card)}
+.set-next.done{border-color:var(--line)}
+.set-next-label{font:700 10px/1 var(--font-data);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.set-next-song{display:flex;align-items:baseline;gap:8px;min-width:0;flex:1}
+.set-next-song strong{font:700 16px var(--font-data)}
+.set-next-song small{opacity:.75}
+.set-next-song em{opacity:.85;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.set-load-next{padding:6px 14px;font-weight:700}
+.set-why{flex-basis:100%;font-size:11.5px}
+.set-list .set-entry{position:relative;display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;background:var(--card);border:1px solid var(--line);font-size:13px}
+.set-entry .set-num{flex:none;min-width:1.6em;text-align:right;opacity:.6;cursor:grab;font:600 11px var(--font-data)}
+.set-entry .crate-song-card{flex:0 1 22%}
+.set-entry .crate-song-name{flex:0 1 22%;font-weight:700;font-size:14px}
+.set-entry .set-note{flex:1 1 120px;min-width:60px;padding:2px 6px;font-size:12px;background:transparent;color:var(--ink);border:1px solid transparent;border-radius:4px}
+.set-entry .set-note:hover,.set-entry .set-note:focus{border-color:var(--line);background:var(--card2)}
+.set-entry .crate-song-acts{margin-left:auto}
+.set-entry.next{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.set-entry.on-deck{border-color:var(--accent)}
+.set-entry.played{opacity:.5}
+.set-entry.played .crate-song-name{text-decoration:line-through}
+.set-entry.missing .crate-song-name{opacity:.6}
+.set-entry.drop{outline:2px dashed var(--accent)}
+.set-entry .crate-ask{flex-basis:100%}
+.set-list .set-entry{flex-wrap:wrap}
 .crate-popbtn.open{border-color:var(--accent);color:var(--accent)}
 /* a card's panel (its songs, its label, the rest): over the crate, above its card; one at a time; the crate never moves */
 .crate-popover{position:absolute;z-index:70;width:260px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px 10px 10px;
@@ -1801,6 +1834,7 @@ body.popped .crate-toggle{display:none}
 <div class="row"><button id="rom-build" type="button" class="primary" aria-describedby="rom-next" disabled>Prepare firmware</button><span class="hint">Builds the file on this computer. Nothing is installed yet.</span></div>
 <details><summary>What's in this version (0.9.98-dev.59)</summary>
 <p>New on the page (with 0.9.98-dev.30): <b>cartridges keep their songs</b>. Choose your <span class="mono">.gb</span> and its <span class="mono">.sav</span> together (in Install or Cartridges), read them both from an FM-1, or add a <span class="mono">.sav</span> to a cartridge in Cartridges. Installing a cartridge that has songs then works like swapping a real cartridge: the songs on the FM-1 are kept first, with the cartridge it had (or as a backup if that LSDj isn't kept here), the new LSDj is installed, and its songs go on once the FM-1 has started. A cartridge with no songs leaves the FM-1's songs as they are. In Studio › Build, a new cartridge is named after the <span class="mono">.sav</span> its songs came from, and <b>Random colours</b> gives every cartridge there a colour of its own (it asks first). <b>One cartridge look everywhere</b>: the DJ crate, Studio › Build and Cartridges show the same cartridge, its artwork or (with none) its colour and initials, the name on its label. Click the artwork window for the label: <b>Artwork…</b> lets you size and crop a picture to the label (drag, zoom, turn, fit), and <b>Re-crop…</b> goes back to the same picture later.</p>
+<p>New on the page: <b>set lists</b>. In Perform's DJ layout, the crate has a third view, <b>Set</b>, next to Cards and Songs. In Songs (or a card's ♪), <b>+ Set</b> adds a song to your set. In Set, put the songs in the order you'll play them (drag the number, or ↑ ↓), give each a note, and press <b>Load next</b>: the song up next goes to the deck that isn't playing, opened on that song, and is ticked off once it's in. Loading a song of the set by its own A / B ticks it too, and you can tick songs by hand. Keep as many sets as you like (New set), start one over, or Export it as a file to open in another browser whose crate has the same cards (matched by the cards' and songs' names). Sets are kept in this browser.</p>
 <p>New in 0.9.98-dev.59 (a test build): <b>LSDj runs lighter on the FM-1</b>. The Game Boy inside now reads LSDj's program straight from where it is kept instead of looking it up byte by byte, which in our tests cut the FM-1's second processor's work while a song plays by about a tenth. The sound is exactly the same. To compare, open the Log after a minute of playing: the “speed over 60 s” line shows how busy CPU1 is. The virtual FM-1s on the DJ decks are rebuilt with it too. One whole install.</p>
 <p>New in 0.9.98-dev.58 (a test build): <b>no more frozen screen after loading a cart</b>. Since 0.9.98-dev.51, after a cart was loaded from the crate (or songs were sent) the FM-1's screen stopped on "SAVING SONGS / KEEP USB IN" and only turning it off and on brought it back, although LSDj was already running underneath. Now the screen carries on by itself. One whole install.</p>
 <p>New in 0.9.98-dev.57 (a test build): <b>a crash restart remembers where it happened</b>. When an FM-1 freezes and its watchdog restarts it, the FM-1 now keeps where it was stuck even through a power-off, and the Log says so the next time the page connects. Nothing else changes. One whole install.</p>
