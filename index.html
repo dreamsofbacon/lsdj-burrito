@@ -648,11 +648,23 @@ input.cf-name::placeholder{color:inherit;opacity:.65}
 .set-entry.next{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
 .set-entry.on-deck{border-color:var(--accent)}
 .set-entry.played{opacity:.5}
-.set-entry.played .crate-song-name{text-decoration:line-through}
+.set-entry.played .crate-song-name,.set-entry.played .set-place-song{text-decoration:line-through}
 .set-entry.missing .crate-song-name{opacity:.6}
 .set-entry.drop{outline:2px dashed var(--accent)}
 .set-entry .crate-ask{flex-basis:100%}
 .set-list .set-entry{flex-wrap:wrap}
+.set-place-form{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:1px dashed var(--accent);background:var(--card)}
+.set-place-form input{padding:3px 7px;font-size:13px;background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:5px}
+.set-place-form .set-place-device{flex:0 1 180px;min-width:90px}
+.set-place-form .set-place-song{flex:1 1 180px;min-width:90px}
+.set-place-form button{padding:3px 10px;font-size:12px;min-height:0}
+.set-next.away{border-style:dashed}
+.set-entry.placeholder{border-style:dashed;background:transparent}
+.set-entry .set-place-on{display:flex;align-items:center;gap:4px}
+.set-place-mark{font-style:normal;opacity:.7}
+.set-entry .set-place-device,.set-entry .set-place-song{width:100%;min-width:0;padding:1px 5px;font:inherit;background:transparent;color:var(--ink);border:1px solid transparent;border-radius:4px}
+.set-entry .set-place-song{font-weight:700}
+.set-entry .set-place-device:hover,.set-entry .set-place-device:focus,.set-entry .set-place-song:hover,.set-entry .set-place-song:focus{border-color:var(--line);background:var(--card2)}
 .crate-popbtn.open{border-color:var(--accent);color:var(--accent)}
 /* a card's panel (its songs, its label, the rest): over the crate, above its card; one at a time; the crate never moves */
 .crate-popover{position:absolute;z-index:70;width:260px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px 10px 10px;

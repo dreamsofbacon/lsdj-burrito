@@ -22,7 +22,8 @@ import {zipStore} from './zip.js';
 import {packBurrito, readBurrito, rebuildRom, placeKits, EXT as BURRITO} from './burrito-file.js';
 import {keepTemplate, templateInfo, KIND as DECK_KIND} from './deck-art.js';
 import {SETS_KEY, SET_EXT, loadSets, saveSets, currentSet, newSet, chooseSet, renameSet, removeSet, addEntry, removeEntry,
-  moveEntry, setNote, setPlayed, resetPlayed, upNext, markLoaded, resolve, pickDeck, exportSet, importSet, setFileName} from './setlist.js';
+  moveEntry, setNote, setPlayed, resetPlayed, upNext, markLoaded, resolve, pickDeck, exportSet, importSet, setFileName,
+  addPlaceholder, editPlaceholder, deviceNames, nextFromCrate, setText, PLACE_SONG, PLACE_DEVICE} from './setlist.js';
 const popout = () => import('./popout.js');   /* (only when asked: it needs a browser; crate-held.mjs runs in Node) */
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -45,8 +46,11 @@ let items = loadItems(store.get(KEY, '[]')), files = new Map(), root = null, sta
 let asking = null, query = '', sort = store.get('dj-crate-sort', 'mine'), view = ['songs', 'set'].includes(store.get('dj-crate-view', 'cards')) ? store.get('dj-crate-view', 'cards') : 'cards';
 /* the set lists (setlist.js; the Set view): kept in this browser. setDeck: the deck the set last loaded (Load next
    goes to the other one when both are free); setTick: the set's song a Load next is loading (ticked when it's in, even
-   if the song moved in its card); setAsk: 'remove' while the set's removal is asked */
+   if the song moved in its card); setAsk: 'remove' while the set's removal is asked, 'place' while a placeholder
+   (a song on another device) is being added */
 let sets = loadSets(store.get(SETS_KEY, '')), setDeckLast = null, setTick = null, setAsk = null;
+/* what is typed in "+ Placeholder" (kept across redraws) */
+let placeDraft = {device: null, song: ''};
 const keepSets = s => { sets = s; store.set(SETS_KEY, saveSets(sets)); };
 const songsOf = item => describe(item, bytesOf).songList;
 /* what the crate last loaded on each FM-1 (its key): {id, slot, crc}, for the ON A / ON B badges (a song chosen makes
@@ -775,7 +779,7 @@ function addToSet(item, s) {
 /* the song up next onto the deck that isn't playing (not the one the set just loaded, when both are free): no question,
    that deck is quiet */
 function loadNext() {
-  const set = currentSet(sets), next = upNext(set), r = next && resolve(next, items, songsOf);
+  const set = currentSet(sets), next = nextFromCrate(set), r = next && resolve(next, items, songsOf);
   const d = pickDeck(fm1Decks(), i => !!dj.playing?.(i), setDeckLast);
   if (!next || !r?.item || !d) return drawList();
   setTick = {eid: next.id, card: r.item.id, slot: r.slot};
@@ -803,9 +807,16 @@ function setPicker() {
   return el('div', {className: 'set-bar'}, pick, set ? name : null,
     btn('New set', () => { setAsk = null; keepSets(newSet(sets)); drawList(); }, {title: 'Another set list (each kept in this browser)'}),
     set ? btn('Start over', () => { keepSets(resetPlayed(sets)); drawList(); }, {disabled: !played, title: 'Every song back to not played: up next is the first again'}) : null,
-    set ? btn('Export', () => download(new TextEncoder().encode(exportSet(set, items)), setFileName(set), 'application/json'),
-      {disabled: !set.entries.length, title: `This set as a file (${SET_EXT}): the cards' and songs' names and your notes, to open in another browser whose crate has the same cards`}) : null,
-    btn('Open set…', () => file.click(), {title: `A set list saved with Export (${SET_EXT})`}), file,
+    set ? btn('+ Placeholder', () => {
+      setAsk = setAsk === 'place' ? null : 'place'; placeDraft = {device: null, song: ''}; drawList();
+      if (setAsk === 'place') { const f = listEl?.querySelector('.set-place-form'); (f?.elements[0].value ? f.elements[1] : f?.elements[0])?.focus(); }
+    },
+      {className: setAsk === 'place' ? 'on' : '', ariaPressed: String(setAsk === 'place'), title: 'Hold a place in the set for a song played on another device (a laptop, another FM-1, a drum machine…)'}) : null,
+    set ? btn('Export .txt', () => download(new TextEncoder().encode(setText(set, items)), setFileName(set, '.txt'), 'text/plain'),
+      {disabled: !set.entries.length, title: 'This set as a text file, to read, print or paste: each song numbered with its card (or the device it plays on), ticked when played, and your notes'}) : null,
+    set ? btn('Save set file', () => download(new TextEncoder().encode(exportSet(set, items)), setFileName(set), 'application/json'),
+      {disabled: !set.entries.length, title: `This set as a file (${SET_EXT}) to open again with Open set…: the cards' and songs' names, placeholders and your notes, for another browser whose crate has the same cards`}) : null,
+    btn('Open set…', () => file.click(), {title: `A set list saved with Save set file (${SET_EXT})`}), file,
     set ? (setAsk === 'remove'
       ? el('span', {className: 'set-ask', role: 'alertdialog', ariaLabel: `Remove the set ${set.name}`},
         `Remove "${set.name}"? `, btn('Remove', () => { setAsk = null; keepSets(removeSet(sets)); drawList(); }, {className: 'danger'}),
@@ -813,22 +824,29 @@ function setPicker() {
       : btn('Remove set…', () => { setAsk = 'remove'; drawList(); }, {className: 'set-remove', title: 'Take this set list away (the cards stay in the crate)'})) : null);
 }
 function setNextBox(set) {
-  const next = upNext(set), r = next && resolve(next, items, songsOf), decks = fm1Decks();
+  /* up next may be a placeholder (a song on another device): ticked by hand with Played; Load next then readies the
+     next crate song after it on a free deck meanwhile */
+  const next = upNext(set), away = next?.device ? next : null;
+  const crate = nextFromCrate(set), r = crate && resolve(crate, items, songsOf), decks = fm1Decks();
   const d = pickDeck(decks, i => !!dj.playing?.(i), setDeckLast);
-  const why = !set.entries.length ? 'Add songs with "+ Set" in Songs (or a card\'s ♪).'
+  const why = !set.entries.length ? 'Add songs with "+ Set" in Songs (or a card\'s ♪), or "+ Placeholder" for one on another device.'
     : !next ? 'Every song is played. Start over to go again.'
-    : r.missing === 'card' ? `${next.cardName || 'Its card'} isn't in the crate: add that card, or take the song out of the set.`
-    : r.missing === 'song' ? `${next.cardName} has no song ${next.song} now: take it out of the set, or put it back in the card.`
+    : !crate ? (away ? `Play it on ${away.device}, then press Played. No FM-1 songs left after it.` : '')
+    : r.missing === 'card' ? `${crate.cardName || 'Its card'} isn't in the crate: add that card, or take the song out of the set.`
+    : r.missing === 'song' ? `${crate.cardName} has no song ${crate.song} now: take it out of the set, or put it back in the card.`
     : !decks.some(x => x.key != null) ? 'Choose an FM-1 for a deck first.'
     : !d ? 'Both decks are playing: Load next goes to the one you stop.'
-    : busyDeck >= 0 ? 'A deck is loading…' : '';
-  return el('div', {className: `set-next${next ? '' : ' done'}`},
-    el('span', {className: 'set-next-label', textContent: next ? 'Up next' : set.entries.length ? 'Set done' : 'Empty set'}),
-    next ? el('span', {className: 'set-next-song'}, el('strong', {textContent: r.name ?? next.song}),
-      el('small', {textContent: r.item?.name ?? next.cardName}), next.note ? el('em', {textContent: next.note}) : null) : null,
-    btn(d ? `Load next on ${d.name}` : 'Load next', loadNext, {className: 'primary set-load-next',
-      disabled: !next || !!r?.missing || !d || busyDeck >= 0 || installing(),
-      title: d && next && !r.missing ? `Send ${r.name} (${r.item.name}) to deck ${d.name}'s FM-1, opened on that song, now (it isn't playing); the other deck keeps playing` : why}),
+    : busyDeck >= 0 ? 'A deck is loading…'
+    : away ? `Play it on ${away.device}, then press Played. Load next readies ${r.name} meanwhile.` : '';
+  return el('div', {className: `set-next${next ? '' : ' done'}${away ? ' away' : ''}`},
+    el('span', {className: 'set-next-label', textContent: next ? (away ? `Up next · on ${away.device}` : 'Up next') : set.entries.length ? 'Set done' : 'Empty set'}),
+    next ? el('span', {className: 'set-next-song'}, el('strong', {textContent: away ? away.song : r.name ?? next.song}),
+      away ? null : el('small', {textContent: r.item?.name ?? next.cardName}), next.note ? el('em', {textContent: next.note}) : null) : null,
+    away ? btn('Played ✓', () => { keepSets(setPlayed(sets, away.id, true)); drawList(); },
+      {className: 'primary set-played-away', title: `${away.song} on ${away.device} is done: tick it off, and the set goes on`}) : null,
+    crate || !away ? btn(d && crate ? `Load ${away ? r.name ?? crate.song : 'next'} on ${d.name}` : 'Load next', loadNext, {className: `${away ? '' : 'primary '}set-load-next`,
+      disabled: !crate || !!r?.missing || !d || busyDeck >= 0 || installing(),
+      title: d && crate && !r.missing ? `Send ${r.name} (${r.item.name}) to deck ${d.name}'s FM-1, opened on that song, now (it isn't playing); the other deck keeps playing` : why}) : null,
     why ? el('span', {className: 'hint set-why', textContent: why}) : null);
 }
 function setRow(set, e, n, next) {
@@ -844,12 +862,13 @@ function setRow(set, e, n, next) {
     onchange: () => { keepSets(setPlayed(sets, e.id, tick.checked)); drawList(); }});
   tick.setAttribute('aria-label', `${e.song} played`);
   const last = set.entries.length - 1;
-  const row = el('li', {className: `set-entry${e.played ? ' played' : ''}${e === next ? ' next' : ''}${on.length ? ' on-deck' : ''}${r.missing ? ' missing' : ''}`},
+  const row = el('li', {className: `set-entry${r.placeholder ? ' placeholder' : ''}${e.played ? ' played' : ''}${e === next ? ' next' : ''}${on.length ? ' on-deck' : ''}${r.missing ? ' missing' : ''}`},
     el('span', {className: 'set-num', textContent: String(n + 1), title: 'Drag to move', draggable: true,
       ondragstart: ev => { ev.dataTransfer.setData('text/x-burrito-set', e.id); ev.dataTransfer.effectAllowed = 'move'; }}),
     tick,
-    el('span', {className: 'crate-song-card', title: r.item?.name ?? e.cardName}, el('i', {className: 'crate-dot', style: isHex(r.item?.color) ? `background:${r.item.color}` : ''}), r.item?.name ?? e.cardName),
-    el('span', {className: 'crate-song-name', textContent: r.name ?? e.song}),
+    ...(r.placeholder ? placeCells(e) : [
+      el('span', {className: 'crate-song-card', title: r.item?.name ?? e.cardName}, el('i', {className: 'crate-dot', style: isHex(r.item?.color) ? `background:${r.item.color}` : ''}), r.item?.name ?? e.cardName),
+      el('span', {className: 'crate-song-name', textContent: r.name ?? e.song})]),
     note,
     r.missing ? el('small', {className: 'warn', textContent: r.missing === 'card' ? 'card not in the crate' : 'song not in its card'}) : null,
     ...on.map(x => el('span', {className: 'crate-on', textContent: `ON ${x}`})),
@@ -857,7 +876,7 @@ function setRow(set, e, n, next) {
       ...(r.item ? fm1Decks().map(d => loadBtn(r.item, d, t, r.slot, d.name)) : []),
       btn('↑', () => { keepSets(moveEntry(sets, e.id, n - 1)); drawList(); }, {disabled: n === 0, title: 'Earlier', ariaLabel: `Move ${e.song} earlier`}),
       btn('↓', () => { keepSets(moveEntry(sets, e.id, n + 1)); drawList(); }, {disabled: n === last, title: 'Later', ariaLabel: `Move ${e.song} later`}),
-      btn('✕', () => { keepSets(removeEntry(sets, e.id)); drawList(); }, {title: 'Out of the set (the card keeps it)', ariaLabel: `Take ${e.song} out of the set`})),
+      btn('✕', () => { keepSets(removeEntry(sets, e.id)); drawList(); }, {title: r.placeholder ? 'Out of the set' : 'Out of the set (the card keeps it)', ariaLabel: `Take ${e.song} out of the set`})),
     r.item && asking && !asking.remove && asking.id === r.item.id && asking.slot === r.slot ? askBox(r.item, t) : null);
   row.dataset.color = r.item?.color ?? '';
   row.ondragover = ev => { if (ev.dataTransfer.types.includes('text/x-burrito-set')) { ev.preventDefault(); row.classList.add('drop'); } };
@@ -865,12 +884,44 @@ function setRow(set, e, n, next) {
   row.ondrop = ev => { const eid = ev.dataTransfer.getData('text/x-burrito-set'); row.classList.remove('drop'); if (!eid) return; ev.preventDefault(); keepSets(moveEntry(sets, eid, n)); drawList(); };
   return row;
 }
+/* a placeholder's cells: the device it plays on and the song's name, both editable */
+function placeCells(e) {
+  const dev = el('input', {type: 'text', value: e.device, className: 'set-place-device', maxLength: PLACE_DEVICE, placeholder: 'Device',
+    title: 'The device this song plays on', onchange: () => { keepSets(editPlaceholder(sets, e.id, {device: dev.value})); drawList(); }});
+  dev.setAttribute('list', 'set-devices'); dev.setAttribute('aria-label', `Device for ${e.song}`);
+  const song = el('input', {type: 'text', value: e.song, className: 'set-place-song', maxLength: PLACE_SONG, placeholder: 'Song',
+    onchange: () => { keepSets(editPlaceholder(sets, e.id, {song: song.value})); drawList(); }});
+  song.setAttribute('aria-label', `Song on ${e.device}`);
+  return [el('span', {className: 'crate-song-card set-place-on'}, el('i', {className: 'set-place-mark', textContent: '◇', title: 'On another device'}), dev),
+    el('span', {className: 'crate-song-name'}, song)];
+}
+/* "+ Placeholder": a song on another device, its device (the last one named, to start) and its name */
+function placeForm() {
+  const dev = el('input', {type: 'text', value: placeDraft.device ?? deviceNames(sets)[0] ?? '', maxLength: PLACE_DEVICE,
+    placeholder: 'Device (laptop, other FM-1…)', className: 'set-place-device', oninput: () => { placeDraft.device = dev.value; }});
+  dev.setAttribute('list', 'set-devices'); dev.setAttribute('aria-label', 'Device');
+  const song = el('input', {type: 'text', value: placeDraft.song, maxLength: PLACE_SONG, placeholder: 'Song name', className: 'set-place-song',
+    oninput: () => { placeDraft.song = song.value; }});
+  song.setAttribute('aria-label', 'Song name');
+  const form = el('form', {className: 'set-place-form', onsubmit: ev => {
+    ev.preventDefault();
+    if (!dev.value.trim()) { dev.focus(); return; }
+    keepSets(addPlaceholder(sets, {device: dev.value, song: song.value}));
+    say(`${song.value.trim() || 'Song'} on ${dev.value.trim()} added to the set "${currentSet(sets).name}": a placeholder, ticked with Played when it's done.`, 'ok');
+    placeDraft = {device: dev.value, song: ''};
+    drawList();
+    listEl?.querySelector('.set-place-form .set-place-song')?.focus();   /* the next one straight away */
+  }}, el('span', {className: 'set-next-label', textContent: 'Placeholder'}), dev, song,
+    btn('Add', null, {type: 'submit', className: 'primary'}), btn('Done', () => { setAsk = null; drawList(); }));
+  return form;
+}
 function drawSetView() {
   const set = currentSet(sets);
   if (!set) return el('div', {className: 'set-view'}, setPicker(),
     el('p', {className: 'hint', textContent: 'No set list yet. Press New set, or add songs with "+ Set" in Songs (or a card\'s ♪): a set is made for them.'}));
   const next = upNext(set);
-  return el('div', {className: 'set-view'}, setPicker(), setNextBox(set),
+  return el('div', {className: 'set-view'}, setPicker(), setAsk === 'place' ? placeForm() : null, setNextBox(set),
+    el('datalist', {id: 'set-devices'}, ...deviceNames(sets).map(n => new Option(n))),
     set.entries.length ? el('ol', {className: 'crate-songview set-list mono'}, ...set.entries.map((e, n) => setRow(set, e, n, next))) : null);
 }
 

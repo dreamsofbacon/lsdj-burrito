@@ -3,7 +3,8 @@
 // "Load next" picks, songs matched again after the card changed, a set out as a file and back in another browser.
 import assert from 'node:assert/strict';
 import {loadSets, saveSets, currentSet, newSet, chooseSet, renameSet, removeSet, addEntry, removeEntry, moveEntry,
-  setNote, setPlayed, resetPlayed, upNext, markLoaded, resolve, pickDeck, exportSet, importSet, setFileName, freeName} from '../lsdj/setlist.js';
+  setNote, setPlayed, resetPlayed, upNext, markLoaded, resolve, pickDeck, exportSet, importSet, setFileName, freeName,
+  addPlaceholder, editPlaceholder, deviceNames, nextFromCrate, setText} from '../lsdj/setlist.js';
 
 const items = [{id: 'c1', name: 'Friday'}, {id: 'c2', name: 'Chip Jams'}];
 const songs = {c1: [{slot: 0, name: 'INTRO'}, {slot: 1, name: 'BANGER'}], c2: [{slot: 0, name: 'OUTRO'}, {slot: 3, name: 'BANGER'}]};
@@ -93,4 +94,49 @@ assert.throws(() => importSet(o, 'zzz', other, i => otherSongs[i.id]), /not a se
 assert.throws(() => importSet(o, '{"type":"burrito-set","version":2,"songs":[]}', other, i => otherSongs[i.id]), /newer/);
 assert.equal(setFileName({name: 'Fri/day: set?'}), 'Fri_day_ set_.burrito-set.json');
 
-console.log('PASS set lists: named sets, songs added / moved / noted / ticked, up next, Load next deck, matched again, out as a file and back');
+assert.equal(setFileName({name: 'Fri'}, '.txt'), 'Fri.txt');
+
+/* placeholders: a song on another device holds its place; ticked by hand; Load next passes over it */
+let p = addPlaceholder(loadSets(''), {device: '  Laptop ', song: 'Ableton jam'});
+assert.equal(currentSet(p).name, 'Set', 'no set yet: one made');
+assert.equal(addPlaceholder(p, {device: ' ', song: 'x'}), p, 'no device: nothing added');
+p = addEntry(p, {card: 'c1', cardName: 'Friday', slot: 1, song: 'BANGER'});
+p = addPlaceholder(p, {device: 'Other FM-1', song: ''});
+p = addPlaceholder(p, {device: 'laptop', song: 'Outro pad', note: 'fade'});
+let pe = currentSet(p).entries;
+assert.deepEqual(pe.map(e => [e.device, e.song, e.card]), [['Laptop', 'Ableton jam', null], [null, 'BANGER', 'c1'], ['Other FM-1', 'Song', null], ['laptop', 'Outro pad', null]]);
+assert.deepEqual(resolve(pe[0], items, songsOf), {placeholder: true, device: 'Laptop', name: 'Ableton jam'});
+assert.equal(upNext(currentSet(p)).id, pe[0].id, 'a placeholder can be up next');
+assert.equal(nextFromCrate(currentSet(p)).id, pe[1].id, 'Load next: the first crate song after it');
+assert.equal(markLoaded(p, 'c1', 1) !== p, true, 'loading the crate song ticks it even with a placeholder up next');
+assert.equal(upNext(currentSet(markLoaded(p, 'c1', 1))).id, pe[0].id, 'the placeholder stays up next until ticked');
+assert.equal(upNext(currentSet(setPlayed(p, pe[0].id, true))).id, pe[1].id);
+assert.deepEqual(deviceNames(p), ['Laptop', 'Other FM-1'], 'devices named, most used first, case folded');
+p = editPlaceholder(p, pe[2].id, {device: 'TR-8', song: 'Beat break'});
+p = editPlaceholder(p, pe[2].id, {device: '  '});
+assert.deepEqual([currentSet(p).entries[2].device, currentSet(p).entries[2].song], ['TR-8', 'Beat break'], 'edited; an empty device keeps the old');
+assert.equal(editPlaceholder(p, pe[1].id, {device: 'x'}).sets[0].entries[1].device, null, 'a crate song is not made a placeholder');
+assert.deepEqual(loadSets(saveSets(p)), p, 'kept and read back');
+
+/* out as a file with placeholders, and back */
+const pf = JSON.parse(exportSet(currentSet(p), items));
+assert.deepEqual(pf.songs[0], {device: 'Laptop', song: 'Ableton jam', note: ''});
+assert.deepEqual(pf.songs[1], {card: 'Friday', song: 'BANGER', note: ''});
+const pi = currentSet(importSet(loadSets(''), JSON.stringify(pf), items, songsOf)).entries;
+assert.deepEqual(pi.map(e => [e.device, e.song, e.card, e.slot, e.note]),
+  [['Laptop', 'Ableton jam', null, null, ''], [null, 'BANGER', 'c1', 1, ''], ['TR-8', 'Beat break', null, null, ''], ['laptop', 'Outro pad', null, null, 'fade']]);
+
+/* as text: numbered, ticked when played, the card or the device, notes under */
+p = renameSet(setPlayed(p, pe[0].id, true), 'Friday night');
+const txt = setText(currentSet(p), items);
+assert.equal(txt, [
+  'Friday night', '============', '',
+  '1. [x] Ableton jam  (on Laptop)',
+  '2. [ ] BANGER  (Friday)',
+  '3. [ ] Beat break  (on TR-8)',
+  '4. [ ] Outro pad  (on laptop)',
+  '       fade',
+  '', '4 songs, 3 on other devices', ''].join('\r\n'));
+assert.equal(setText({name: 'S', entries: []}, items), 'S\r\n===\r\n\r\n\r\n0 songs\r\n');
+
+console.log('PASS set lists: named sets, songs added / moved / noted / ticked, up next, Load next deck, matched again, out as a file and back, as text, placeholders for songs on other devices');
