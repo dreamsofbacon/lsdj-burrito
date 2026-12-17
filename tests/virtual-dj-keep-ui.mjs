@@ -4,7 +4,7 @@
 // cartridge loads onto deck B (B starts again with it). Deck A's FM-1 gets no Start, Stop or Continue meanwhile, it
 // never stops, and its song never goes back to the top. Needs the local roms/ (lsdj9_3_9.gb, singles.sav, jelly.sav),
 // never published; no device is touched.
-//   harness/rig/cdp_shot.ps1 -Page 'harness/rt_check.html?m=virtual-dj-keep&s=runVirtualDjKeepTests'
+//   harness/rig/cdp_shot.ps1 -Page 'harness/rt_check.html?m=virtual-dj-keep-ui&s=runVirtualDjKeepTests'
 import {addToCrate, loadOnto} from '../lsdj/crate-ui.js';
 import {virtualDecks, virtualDeckLink, virtualDeckOutput} from '../emulator/virtual-decks.js';
 
