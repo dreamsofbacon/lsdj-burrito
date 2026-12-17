@@ -1715,7 +1715,7 @@ function djLinkFor(key) {
 }
 const djDevice = (key, label, info) => ({key, label: `${label}: ${info.title || 'no LSDj'}`, fw: info.firmware, title: info.title, crc: info.saveCrc,
   presets: !!info.presets, fx98: !!info.fx98, virtual: isVirtualDeck(key),
-  uid: info.uid || null, syncGuard: !!info.syncGuard, stops: !!info.stops});   /* (dev.56: its own number; SYNC put back by itself) */
+  uid: info.uid || null, syncGuard: !!info.syncGuard, stops: !!info.stops, keepGoing: !!info.keepGoing});   /* (dev.56: its own number; SYNC put back by itself) */
 /* the virtual FM-1s for the decks: started from a deck's list, stopped when no deck has it (dj-ui.js) */
 const virtualDeckChanged = message => { if (message) logEvent(message); djDevicesChanged(); };
 setDjHooks({

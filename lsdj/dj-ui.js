@@ -346,7 +346,7 @@ async function assign(d, value) {
   if (d.kind === 'fm1') djLetGo(d.key);   /* its OP4 / OP5 are its own again */
   if (d.kind === 'fm1' && d.levelSent !== 127) void fullVolume(d.key);   /* the FM-1 leaving the deck: full volume again */
   d.key = ''; d.kind = ''; d.live = null; d.fx = null; d.rv = null; d.base = null; d.throwing = null; d.kill = 0; d.killWant = null; d.killDoneAt = null; d.killDirty = 0; d.ccFx = 0; cancelLater(d.killTimer); d.killTimer = 0; d.levelPosted = null; d.filter = 0; setSynced(d, false); deckBend(d, 1); d.nudging = false;
-  d.savHead = null; d.sav = null; d.savMatch = null; d.savAt = 0; d.seenPlaying = false; d.idlePolls = 0;
+  d.savHead = null; d.sav = null; d.savMatch = null; d.savAt = 0; d.seenPlaying = false; d.idlePolls = 0; d.pickedUp = undefined;
   d.song = null; d.songRead = null; d.songAt = null; d.songKeys = null;   /* (songAt null: never read) */
   d.presets = null; d.presetsAt = 0; drawPresets(d);
   d.syncTried = null; d.syncSetOnce = false; d.songBpm = null; d.clockOut = null; d.midiKnown = false; d.warn = {}; d.ownRow = null; setWarn(d, 'midi', '');
@@ -1142,15 +1142,34 @@ function fm1Stopped(d) {
   if (d.live?.playing) uncue(d);   /* (started on the FM-1 itself: its start row used) */
   if (d.rejoin && d.live.gotAt > d.rejoin.at) {   /* back on new ports, its clock kept: does its LSDj still play? */
     const was = d.rejoin; d.rejoin = null;
-    if (!d.live.playing && d.clock?.running) {   /* no: it restarted (or stopped) meanwhile: again from the next bar, as before */
-      logEvent(`Deck ${NAMES[d.i]}: its FM-1 isn't playing after coming back (${was.why}); started again from the next bar.`);
-      d.clock.stop(); deckPlay(d);
+    /* no: it restarted (or stopped) meanwhile. (dev.60) A MIDI Continue, never Stop + Start: a Start began its song
+       again from the top (Colin, 2026-12-16: "sometimes it seems to just restart the song that is playing"). Continue
+       only starts an LSDj that isn't playing, from its song cursor; its clock carries on as it was. */
+    if (!d.live.playing && d.clock?.running) {
+      logEvent(`Deck ${NAMES[d.i]}: its FM-1 isn't playing after coming back (${was.why}); sent Continue (its song not started again).`);
+      try { d.clockPort?.send([CONTINUE]); } catch { /* (the next poll sees it) */ }
+      d.seenPlaying = false; d.idlePolls = 0;
       return;
     }
   }
   if (!d.clock?.running) { d.seenPlaying = false; d.idlePolls = 0; return; }
-  if (d.live.playing) { d.seenPlaying = true; d.idlePolls = 0; return; }
-  if (!d.seenPlaying || ++d.idlePolls < 2) return;
+  if (d.live.playing) {
+    d.seenPlaying = true; d.idlePolls = 0;
+    /* (dev.60) a stop nobody asked for that the FM-1 picked up by itself, for the Log (once each) */
+    const s = d.live.stop, at = s?.agoMs != null ? (d.live.gotAt ?? now()) - s.agoMs : null;   /* (when it stopped, page time) */
+    if (d.pickedUp === undefined) d.pickedUp = at;   /* (a stop from before: not this one's) */
+    else if (at != null && (d.pickedUp == null || Math.abs(at - d.pickedUp) > 1000)) {
+      d.pickedUp = at;
+      if (s.agoMs < 5000 && (s.why === 'lsdj' || s.why === 'starved'))
+        logEvent(`Deck ${NAMES[d.i]}: LSDj stopped by itself${stopWhy(s)}; its FM-1 started it again from the same song row.`);
+    }
+    return;
+  }
+  /* (dev.60) an FM-1 that picks itself up (INFO keepGoing) after a stop nobody asked for (LSDj by itself, its clock
+     paused) is given 2 s to, before the deck counts it stopped; a button, a song opened or a MIDI Stop count at once */
+  const why = d.live.stop?.agoMs != null && d.live.stop.agoMs < 3000 ? d.live.stop.why : null;
+  const picksUp = hooks.devices().find(x => x.key === d.key)?.keepGoing && (why === 'lsdj' || why === 'starved');
+  if (!d.seenPlaying || ++d.idlePolls < (picksUp ? 6 : 2)) return;
   d.seenPlaying = false; d.idlePolls = 0;
   d.clock.stop();
   say(`Deck ${NAMES[d.i]}: stopped on the FM-1${stopWhy(d.live.stop)}.`);

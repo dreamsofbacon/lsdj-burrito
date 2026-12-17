@@ -816,6 +816,7 @@ export function infoFrom(d) {
     rateOrder: d.length >= 40 && !!(d[39] & 4),   /* 0.9.98-dev.55: AUTO / 10 / 20 / 30 */
     syncGuard: d.length >= 40 && !!(d[39] & 8),   /* 0.9.98-dev.56: the FM-1 puts LSDj's SYNC back itself (DJ page attached) */
     stops: d.length >= 40 && !!(d[39] & 16),      /* 0.9.98-dev.56: LIVE's stop causes load / end / starved */
+    keepGoing: d.length >= 40 && !!(d[39] & 32),  /* 0.9.98-dev.60: LSDj plays on with its MIDI clock missing, picks up after a stop nobody asked for */
     uid: d.length >= 44 ? rd32(d, 40) || null : null};   /* 0.9.98-dev.56: this FM-1's own number (its flash's unique ID); null unknown */
 }
 
